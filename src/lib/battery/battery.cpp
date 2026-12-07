@@ -99,12 +99,36 @@ Battery::Battery(int index, ModuleParams *parent, const int sample_interval_us, 
 void Battery::updateVoltage(const float voltage_v)
 {
 	_voltage_v = voltage_v;
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+	_measured_voltage_v = voltage_v;
+#endif
 }
 
 void Battery::updateCurrent(const float current_a)
 {
 	_current_a = current_a;
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+	_measured_current_a = current_a;
+#endif
 }
+
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+void Battery::applyLeakFault()
+{
+	// always start from the last measurement (idempotent)
+	float voltage_v = _measured_voltage_v;
+	float current_a = _measured_current_a;
+
+	// pack internal resistance: configured per-cell value or online estimate, as used for the SOC
+	const float r_cell = (_params.r_internal >= 0.f) ? _params.r_internal : _internal_resistance_estimate;
+	const float r_pack = r_cell * static_cast<float>(math::max(_params.n_cells, static_cast<int32_t>(1)));
+
+	_leak_fault_hook.apply(_index, voltage_v, current_a, r_pack);
+
+	_voltage_v = voltage_v;
+	_current_a = current_a;
+}
+#endif
 
 void Battery::updateTemperature(const float temperature_c)
 {
@@ -114,6 +138,10 @@ void Battery::updateTemperature(const float temperature_c)
 void Battery::updateBatteryStatus(const hrt_abstime &timestamp)
 {
 	updateDt(timestamp);
+
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+	applyLeakFault();
+#endif
 
 	// Require minimum voltage otherwise override connected status
 	if (_voltage_v < LITHIUM_BATTERY_RECOGNITION_VOLTAGE) {

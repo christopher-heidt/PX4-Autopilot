@@ -55,6 +55,10 @@
 #include <uORB/topics/distance_sensor.h>
 #include <uORB/topics/sensor_accel.h>
 #include <uORB/topics/sensor_gyro.h>
+
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+#include <lib/fault_injection/GyroFaultHook.hpp>
+#endif
 #include <uORB/topics/sensor_gps.h>
 #include <uORB/topics/sensor_baro.h>
 #include <uORB/topics/sensor_mag.h>
@@ -152,6 +156,10 @@ private:
 	uORB::PublicationMulti<sensor_baro_s>         _sensor_baro_pub{ORB_ID(sensor_baro)};
 	uORB::PublicationMulti<sensor_accel_s>        _sensor_accel_pub{ORB_ID(sensor_accel)};
 	uORB::PublicationMulti<sensor_gyro_s>         _sensor_gyro_pub{ORB_ID(sensor_gyro)};
+
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+	fault_injection::GyroFaultHook _gyro_fault_hook; // flight-test fault injection: gyro bias
+#endif
 	uORB::PublicationMulti<sensor_mag_s>          _sensor_mag_pub{ORB_ID(sensor_mag)};
 	uORB::PublicationMulti<vehicle_odometry_s>    _visual_odometry_pub{ORB_ID(vehicle_visual_odometry)};
 	uORB::PublicationMulti<sensor_optical_flow_s> _optical_flow_pub{ORB_ID(sensor_optical_flow)};

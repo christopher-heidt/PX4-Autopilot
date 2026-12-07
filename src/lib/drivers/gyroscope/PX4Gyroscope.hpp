@@ -34,10 +34,15 @@
 #pragma once
 
 #include <drivers/drv_hrt.h>
+#include <px4_platform_common/defines.h>
 #include <lib/conversion/rotation.h>
 #include <uORB/PublicationMulti.hpp>
 #include <uORB/topics/sensor_gyro.h>
 #include <uORB/topics/sensor_gyro_fifo.h>
+
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+#include <lib/fault_injection/GyroFaultHook.hpp>
+#endif
 
 class PX4Gyroscope
 {
@@ -78,6 +83,12 @@ private:
 	float			_temperature{NAN};
 
 	float			_clip_limit{_range / _scale};
+
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+	// Flight-test fault injection: gyro bias
+	fault_injection::GyroFaultHook		_fault_hook;
+	fault_injection::gyro::FifoBiasQuantizer	_fault_fifo_quantizer;
+#endif
 
 	uint32_t		_error_count{0};
 

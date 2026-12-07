@@ -59,6 +59,10 @@
 #include <uORB/topics/flight_phase_estimation.h>
 #include <uORB/topics/vehicle_status.h>
 
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+#include <lib/fault_injection/BatteryLeakHook.hpp>
+#endif
+
 /**
  * BatteryBase is a base class for any type of battery.
  *
@@ -210,6 +214,16 @@ private:
 	bool _internal_resistance_initialized{false};
 	float _estimation_covariance_norm{0.f};
 	float _internal_resistance_estimate{0.005f}; // [Ohm] Per cell estimate of the internal resistance
+
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+	// Flight-test fault injection: electronic leakage.
+	// The raw measurement is kept so that the fault is always computed from the last measured
+	// values, even if a source does not call updateVoltage()/updateCurrent() every cycle.
+	void applyLeakFault();
+	fault_injection::BatteryLeakHook _leak_fault_hook;
+	float _measured_voltage_v{0.f};
+	float _measured_current_a{-1.f};
+#endif
 	float _voltage_prediction{0.f}; // [V] Predicted voltage of the estimator
 	float _prediction_error{0.f}; // [V] Error between the predicted and measured voltage
 	static constexpr float LAMBDA = 0.95f; 	// [0, 1] Forgetting factor (Tuning parameter for the RLS algorithm)

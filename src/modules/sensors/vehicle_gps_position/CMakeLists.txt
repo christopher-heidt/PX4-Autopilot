@@ -42,5 +42,6 @@ target_link_libraries(vehicle_gps_position
 		geo
 		px4_work_queue
 )
+target_link_libraries(vehicle_gps_position PUBLIC fault_injection_hooks)
 
 px4_add_unit_gtest(SRC gps_blending_test.cpp LINKLIBS vehicle_gps_position)

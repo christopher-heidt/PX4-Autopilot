@@ -116,6 +116,18 @@ void PX4Gyroscope::update(const hrt_abstime &timestamp_sample, float x, float y,
 	// Apply rotation (before scaling)
 	rotate_3f(_rotation, x, y, z);
 
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+	// injected gyro bias, converted from rad/s (sensor frame) to raw units
+	matrix::Vector3f fault_bias;
+
+	if (_fault_hook.update(_device_id, _sensor_pub.get_instance(), fault_bias) && (_scale > 0.f)) {
+		x += fault_bias(0) / _scale;
+		y += fault_bias(1) / _scale;
+		z += fault_bias(2) / _scale;
+	}
+
+#endif
+
 	sensor_gyro_s report;
 
 	report.timestamp_sample = timestamp_sample;
@@ -142,6 +154,20 @@ void PX4Gyroscope::updateFIFO(sensor_gyro_fifo_s &sample)
 	for (int n = 0; n < N; n++) {
 		rotate_3i(_rotation, sample.x[n], sample.y[n], sample.z[n]);
 	}
+
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+	// injected gyro bias on the raw FIFO samples (used by the rate controller path)
+	matrix::Vector3f fault_bias;
+
+	if (_fault_hook.update(_device_id, _sensor_pub.get_instance(), fault_bias) && (_scale > 0.f)) {
+		const float bias_lsb[3] {fault_bias(0) / _scale, fault_bias(1) / _scale, fault_bias(2) / _scale};
+		_fault_fifo_quantizer.apply(sample.x, sample.y, sample.z, N, bias_lsb);
+
+	} else {
+		_fault_fifo_quantizer.reset();
+	}
+
+#endif
 
 	sample.device_id = _device_id;
 	sample.scale = _scale;

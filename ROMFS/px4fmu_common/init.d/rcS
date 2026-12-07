@@ -366,6 +366,14 @@ else
 	fi
 
 	#
+	# Fault injection for flight tests (src/modules/fault_injection).
+	#
+	if param compare -s SYS_FAILURE_EN 1
+	then
+		fault_injection start
+	fi
+
+	#
 	# state estimator selection
 	#
 	if param compare -s EKF2_EN 1

@@ -62,6 +62,7 @@ px4_add_library(mixer_module
 	)
 
 add_dependencies(mixer_module output_functions_header)
+target_link_libraries(mixer_module PUBLIC fault_injection_hooks)
 target_compile_options(mixer_module PRIVATE ${MAX_CUSTOM_OPT_LEVEL})
 target_include_directories(mixer_module PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 

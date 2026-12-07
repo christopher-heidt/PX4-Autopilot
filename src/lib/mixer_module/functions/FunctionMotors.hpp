@@ -37,6 +37,10 @@
 
 #include <uORB/topics/actuator_motors.h>
 
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+#include <lib/fault_injection/MotorFaultHook.hpp>
+#endif
+
 /**
  * Functions: Motor1 ... MotorMax
  */
@@ -62,6 +66,11 @@ public:
 	void update() override
 	{
 		if (_topic.update(&_data)) {
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+			// Flight-test fault injection: applied to the
+			// thrust setpoints before the thrust curve; actuator_motors itself stays nominal.
+			_motor_faults.apply(_data.control, actuator_motors_s::NUM_CONTROLS, _data.timestamp);
+#endif
 			updateValues(_data.reversible_flags, _thrust_factor, _data.control, actuator_motors_s::NUM_CONTROLS);
 		}
 	}
@@ -125,4 +134,7 @@ private:
 	uORB::SubscriptionCallbackWorkItem _topic;
 	actuator_motors_s _data{};
 	const float &_thrust_factor;
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+	fault_injection::MotorFaultHook _motor_faults;
+#endif
 };

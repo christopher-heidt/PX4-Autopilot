@@ -1,0 +1,6 @@
+menuconfig MODULES_FAULT_INJECTION
+	bool "fault_injection"
+	default n
+	---help---
+		Enable fault injection for flight tests (motor, IMU, GPS and battery
+		faults based on the ADP Gazebo fault plugins). Requires SYS_FAILURE_EN = 1.

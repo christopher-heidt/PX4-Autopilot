@@ -493,6 +493,19 @@ void GZBridge::imuCallback(const gz::msgs::IMU &msg)
 	gyro.z = gyro_b.Z();
 	gyro.temperature = NAN;
 	gyro.samples = 1;
+
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+	// injected gyro bias, already in rad/s
+	matrix::Vector3f fault_bias;
+
+	if (_gyro_fault_hook.update(gyro.device_id, _sensor_gyro_pub.get_instance(), fault_bias)) {
+		gyro.x += fault_bias(0);
+		gyro.y += fault_bias(1);
+		gyro.z += fault_bias(2);
+	}
+
+#endif
+
 	_sensor_gyro_pub.publish(gyro);
 }
 
