@@ -37,6 +37,10 @@
 
 #include <px4_platform_common/log.h>
 
+#if defined(CONFIG_FAULT_INJECTION_GPS) && !defined(CONFIG_FAULT_INJECTION_GPS_STUCK) && !defined(CONFIG_FAULT_INJECTION_GPS_SPOOFING)
+#error "CONFIG_FAULT_INJECTION_GPS needs at least one of CONFIG_FAULT_INJECTION_GPS_STUCK / _SPOOFING"
+#endif
+
 namespace fault_injection
 {
 
@@ -81,18 +85,23 @@ bool GpsFaultHook::apply(sensor_gps_s &gps, int instance)
 			      && (_state.gps_instance == 255 || _state.gps_instance == instance);
 	const uint8_t mode = selected ? _state.gps_mode : static_cast<uint8_t>(fault_injection_state_s::GPS_MODE_OFF);
 
+#if defined(CONFIG_FAULT_INJECTION_GPS_SPOOFING)
 	const hrt_abstime t = (gps.timestamp_sample != 0) ? gps.timestamp_sample : gps.timestamp;
 	const double dt_s = (_last_sample[instance] != 0 && t > _last_sample[instance])
 			    ? static_cast<double>(t - _last_sample[instance]) * 1e-6 : 0.0;
 	_last_sample[instance] = t;
+#endif
 
 	const gps::GpsSample input = toSample(gps);
 
+#if defined(CONFIG_FAULT_INJECTION_GPS_SPOOFING)
 	// spoofing ended (cleared or replaced by stuck): next activation uses a new anchor
 	if (mode != fault_injection_state_s::GPS_MODE_SPOOFING && _spoof[instance].isActive()) {
 		_spoof[instance].reset();
 	}
+#endif
 
+#if defined(CONFIG_FAULT_INJECTION_GPS_STUCK)
 	// stuck: always fed so that the latest healthy sample is latched (GpsStuckFault::Apply)
 	_stuck[instance].setActive(mode == fault_injection_state_s::GPS_MODE_STUCK);
 	const gps::GpsSample stuck_output = _stuck[instance].apply(input);
@@ -101,7 +110,9 @@ bool GpsFaultHook::apply(sensor_gps_s &gps, int instance)
 		fromSample(stuck_output, gps);
 		return true;
 	}
+#endif
 
+#if defined(CONFIG_FAULT_INJECTION_GPS_SPOOFING)
 	// spoofing: anchor at activation, then constant NED velocity
 	gps::GpsSpoofingFault &spoof = _spoof[instance];
 
@@ -129,6 +140,7 @@ bool GpsFaultHook::apply(sensor_gps_s &gps, int instance)
 
 		return false;
 	}
+#endif
 
 	return false;
 }

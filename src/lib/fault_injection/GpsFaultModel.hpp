@@ -44,6 +44,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <px4_platform_common/px4_config.h>
 
 namespace fault_injection
 {
@@ -60,6 +61,7 @@ struct GpsSample {
 	double velocity_d_m_s{0.0};
 };
 
+#if defined(CONFIG_FAULT_INJECTION_GPS_STUCK)
 /** gps_fault_model::GpsStuckFault: freeze the last healthy sample. */
 class GpsStuckFault
 {
@@ -76,7 +78,9 @@ private:
 	bool _sample_latched{false};
 	GpsSample _latched_sample{};
 };
+#endif
 
+#if defined(CONFIG_FAULT_INJECTION_GPS_SPOOFING)
 /** gps_fault_model::GpsSpoofingFault: anchor + constant NED velocity on a local spherical model. */
 class GpsSpoofingFault
 {
@@ -109,6 +113,7 @@ private:
 	double _east{0.0};
 	double _down{0.0};
 };
+#endif
 
 } // namespace gps
 } // namespace fault_injection
