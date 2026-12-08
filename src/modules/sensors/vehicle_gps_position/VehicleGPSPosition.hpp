@@ -48,7 +48,7 @@
 
 #include "gps_blending.hpp"
 
-#if defined(CONFIG_MODULES_FAULT_INJECTION)
+#if defined(CONFIG_FAULT_INJECTION_GPS)
 #include <lib/fault_injection/GpsFaultHook.hpp>
 #endif
 
@@ -81,7 +81,7 @@ private:
 	// define max number of GPS receivers supported
 	static constexpr int GPS_MAX_RECEIVERS = 2;
 
-#if defined(CONFIG_MODULES_FAULT_INJECTION)
+#if defined(CONFIG_FAULT_INJECTION_GPS)
 	static_assert(GPS_MAX_RECEIVERS <= fault_injection::GpsFaultHook::MAX_INSTANCES, "GPS fault hook too small");
 	fault_injection::GpsFaultHook _gps_fault_hook; // flight-test fault injection: GPS stuck / spoofing
 #endif
