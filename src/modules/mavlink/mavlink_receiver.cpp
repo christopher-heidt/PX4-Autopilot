@@ -1802,6 +1802,29 @@ MavlinkReceiver::handle_message_battery_status(mavlink_message_t *msg)
 	mavlink_battery_status_t battery_mavlink;
 	mavlink_msg_battery_status_decode(msg, &battery_mavlink);
 
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+
+	if (fiExternalBatteryEnabled()) {
+		// Treat the external battery like a power module: raw voltage and current go
+		// through the Battery library, which applies the leak hook and estimates SOC.
+		float pack_voltage_v = 0.f;
+
+		for (int i = 0; (i < 10) && (battery_mavlink.voltages[i] < UINT16_MAX); i++) {
+			pack_voltage_v += (float)battery_mavlink.voltages[i] / 1000.f;
+		}
+
+		const float current_a = (battery_mavlink.current_battery >= 0)
+					? (float)battery_mavlink.current_battery / 100.f : -1.f;
+
+		_fi_ext_battery.setConnected(true);
+		_fi_ext_battery.updateVoltage(pack_voltage_v);
+		_fi_ext_battery.updateCurrent(current_a);
+		_fi_ext_battery.updateAndPublishBatteryStatus(hrt_absolute_time());
+		return;
+	}
+
+#endif // CONFIG_MODULES_FAULT_INJECTION
+
 	battery_status_s battery_status{};
 	battery_status.timestamp = hrt_absolute_time();
 
@@ -1836,6 +1859,25 @@ MavlinkReceiver::handle_message_battery_status(mavlink_message_t *msg)
 
 	_battery_pub.publish(battery_status);
 }
+
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+bool
+MavlinkReceiver::fiExternalBatteryEnabled()
+{
+	if (!_param_fi_bat_ext_searched) {
+		_param_fi_bat_ext = param_find("FI_BAT_EXT");
+		_param_fi_bat_ext_searched = true;
+	}
+
+	int32_t enabled = 0;
+
+	if (_param_fi_bat_ext != PARAM_INVALID) {
+		param_get(_param_fi_bat_ext, &enabled);
+	}
+
+	return enabled == 1;
+}
+#endif // CONFIG_MODULES_FAULT_INJECTION
 
 void
 MavlinkReceiver::handle_message_serial_control(mavlink_message_t *msg)

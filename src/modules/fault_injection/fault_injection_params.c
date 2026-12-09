@@ -160,3 +160,19 @@ PARAM_DEFINE_INT32(FI_DISARM_CLR, 1);
  * @group Fault Injection
  */
 PARAM_DEFINE_INT32(FI_ALLOW_DISARM, 0);
+
+/**
+ * Route external MAVLink battery measurements through the Battery library.
+ *
+ * SITL comparison only (Gazebo battery model via the ADP Battery Bridge).
+ * When enabled, BATTERY_STATUS messages received over MAVLink are not
+ * published directly as battery_status. Their voltage and current are fed into
+ * a Battery instance (index 1, BAT1_* parameters) instead, exactly like a real
+ * power module. State of charge, warnings and the battery leak hook are then
+ * computed by PX4 itself. Stop the SITL battery_simulator (SIM_BAT_ENABLE = 0)
+ * so that only one battery source exists.
+ *
+ * @boolean
+ * @group Fault Injection
+ */
+PARAM_DEFINE_INT32(FI_BAT_EXT, 0);

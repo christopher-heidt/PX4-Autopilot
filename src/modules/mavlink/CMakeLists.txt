@@ -155,6 +155,11 @@ px4_add_unit_gtest(SRC MavlinkStatustextHandlerTest.cpp
 		modules__mavlink
 	)
 
+if(CONFIG_MODULES_FAULT_INJECTION)
+	# FI_BAT_EXT: external MAVLink battery through the Battery library (fault injection, SITL comparison)
+	target_link_libraries(modules__mavlink PRIVATE battery)
+endif()
+
 if(CONFIG_NET AND "${PX4_PLATFORM}" MATCHES "nuttx")
 	target_link_libraries(modules__mavlink PRIVATE nuttx_apps) # netlib_get_ipv4netmask
 endif()

@@ -56,6 +56,9 @@
 #include <lib/drivers/gyroscope/PX4Gyroscope.hpp>
 #include <lib/drivers/magnetometer/PX4Magnetometer.hpp>
 #include <lib/systemlib/mavlink_log.h>
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+#include <lib/battery/battery.h>
+#endif
 #include <px4_platform_common/module_params.h>
 #include <uORB/Publication.hpp>
 #include <uORB/PublicationMulti.hpp>
@@ -297,6 +300,14 @@ private:
 	// ORB publications
 	uORB::Publication<airspeed_s>				_airspeed_pub{ORB_ID(airspeed)};
 	uORB::Publication<battery_status_s>			_battery_pub{ORB_ID(battery_status)};
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+	// FI_BAT_EXT = 1: external MAVLink battery measurements go through the Battery library
+	// (SOC, warnings, battery leak hook) instead of being published directly.
+	Battery _fi_ext_battery{1, this, 100_ms, battery_status_s::SOURCE_EXTERNAL};
+	param_t _param_fi_bat_ext{PARAM_INVALID};
+	bool _param_fi_bat_ext_searched{false};
+	bool fiExternalBatteryEnabled();
+#endif
 	uORB::Publication<camera_status_s>			_camera_status_pub{ORB_ID(camera_status)};
 	uORB::Publication<cellular_status_s>			_cellular_status_pub{ORB_ID(cellular_status)};
 	uORB::Publication<differential_pressure_s>		_differential_pressure_pub{ORB_ID(differential_pressure)};
