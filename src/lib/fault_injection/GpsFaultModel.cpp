@@ -40,6 +40,7 @@ namespace fault_injection
 namespace gps
 {
 
+#if defined(CONFIG_FAULT_INJECTION_GPS_STUCK)
 GpsSample GpsStuckFault::apply(const GpsSample &input)
 {
 	if (!_active) {
@@ -65,7 +66,9 @@ void GpsStuckFault::reset()
 	_sample_latched = false;
 	_latched_sample = GpsSample{};
 }
+#endif
 
+#if defined(CONFIG_FAULT_INJECTION_GPS_SPOOFING)
 bool GpsSpoofingFault::setVelocity(double north, double east, double down)
 {
 	if (!isfinite(north) || !isfinite(east) || !isfinite(down)) {
@@ -152,6 +155,7 @@ bool GpsSpoofingFault::apply(const GpsSample &input, double dt_s, GpsSample &out
 	output.velocity_d_m_s = _down;
 	return true;
 }
+#endif
 
 } // namespace gps
 } // namespace fault_injection

@@ -117,7 +117,7 @@ void VehicleGPSPosition::Run()
 			any_gps_updated = true;
 
 			_sensor_gps_sub[i].copy(&gps_data);
-#if defined(CONFIG_MODULES_FAULT_INJECTION)
+#if defined(CONFIG_FAULT_INJECTION_GPS)
 			// GPS stuck / spoofing per receiver before blending;
 			// sensor_gps itself stays untouched
 			_gps_fault_hook.apply(gps_data, i);

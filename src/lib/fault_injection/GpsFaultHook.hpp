@@ -55,6 +55,8 @@
 #include <uORB/topics/fault_injection_state.h>
 #include <uORB/topics/sensor_gps.h>
 
+#if defined(CONFIG_FAULT_INJECTION_GPS)
+
 namespace fault_injection
 {
 
@@ -79,10 +81,17 @@ private:
 	fault_injection_state_s _state{};
 	bool _have_state{false};
 
+#if defined(CONFIG_FAULT_INJECTION_GPS_STUCK)
 	gps::GpsStuckFault _stuck[MAX_INSTANCES] {};
+#endif
+
+#if defined(CONFIG_FAULT_INJECTION_GPS_SPOOFING)
 	gps::GpsSpoofingFault _spoof[MAX_INSTANCES] {};
 	hrt_abstime _last_sample[MAX_INSTANCES] {};
 	bool _spoof_failed[MAX_INSTANCES] {};
+#endif
 };
 
 } // namespace fault_injection
+
+#endif
