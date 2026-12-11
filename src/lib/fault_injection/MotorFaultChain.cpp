@@ -37,7 +37,7 @@ namespace fault_injection
 {
 
 void MotorFaultChain::apply(float control[], int num_controls, const fault_injection_state_s &state,
-			    float tau_nominal_s, hrt_abstime now)
+			    float tau_nominal_s, hrt_abstime now, fault_injection_motor_debug_s *debug)
 {
 	float dt_s = 0.f;
 
@@ -50,13 +50,36 @@ void MotorFaultChain::apply(float control[], int num_controls, const fault_injec
 	const bool dt_valid = (dt_s > 0.f) && (dt_s <= MAX_DT_S);
 	const int n = math::min(num_controls, NUM_MOTORS);
 
+	// unused in some configurations (stages compiled out)
+	(void)dt_valid;
+	(void)tau_nominal_s;
+
+	if (debug != nullptr) {
+		debug->compiled_faults = compiledFaults();
+		debug->active_mask = 0;
+
+		for (int i = 0; i < NUM_MOTORS; i++) {
+			debug->thrust_cmd[i] = (i < n) ? control[i] : NAN;
+			debug->rotor_speed_cmd[i] = NAN;
+			debug->rotor_speed_loss[i] = NAN;
+			debug->rotor_speed_limit[i] = NAN;
+			debug->rotor_speed_dead_time[i] = NAN;
+			debug->rotor_speed_lag[i] = NAN;
+			debug->thrust_faulted[i] = (i < n) ? control[i] : NAN;
+		}
+	}
+
 	for (int i = 0; i < n; i++) {
 		const float thrust_raw = control[i];
 
 		if (!PX4_ISFINITE(thrust_raw)) {
 			// stopped or unused motor: restart the dynamic states
+#if FI_MOTOR_RESPONSE_LAG
 			_lag[i].reset();
+#endif
+#if FI_MOTOR_DEAD_TIME
 			_delay[i].apply(0.f, now, 0.f);
+#endif
 			_applied_rotor_speed[i] = NAN;
 			continue;
 		}
@@ -66,28 +89,63 @@ void MotorFaultChain::apply(float control[], int num_controls, const fault_injec
 
 		if (!active) {
 			// keep states synchronized, leave the command untouched (bit-exact)
+#if FI_MOTOR_DEAD_TIME
 			_delay[i].apply(rotor_speed_raw, now, 0.f);
+#endif
+#if FI_MOTOR_RESPONSE_LAG
 			_lag[i].synchronize(rotor_speed_raw);
+#endif
 			_applied_rotor_speed[i] = rotor_speed_raw;
+
+			if (debug != nullptr) {
+				debug->rotor_speed_cmd[i] = rotor_speed_raw;
+				debug->rotor_speed_loss[i] = rotor_speed_raw;
+				debug->rotor_speed_limit[i] = rotor_speed_raw;
+				debug->rotor_speed_dead_time[i] = rotor_speed_raw;
+				debug->rotor_speed_lag[i] = rotor_speed_raw;
+			}
+
 			continue;
 		}
 
 		float w = rotor_speed_raw;
 
+		if (debug != nullptr) {
+			debug->active_mask |= (1u << i);
+			debug->rotor_speed_cmd[i] = w;
+		}
+
 		// 1. rotor-speed loss
+#if FI_MOTOR_ROTOR_SPEED_LOSS
+
 		if (motor::isFaultActive(state.motor_speed_loss[i])) {
 			w = motor::applyRotorSpeedLoss(w, state.motor_speed_loss[i]);
 		}
 
+#endif
+
+		if (debug != nullptr) { debug->rotor_speed_loss[i] = w; }
+
 		// 2. rotor-speed limit (relative to w_max = 1)
+#if FI_MOTOR_ROTOR_SPEED_LIMIT
+
 		if (motor::isFaultActive(state.motor_speed_limit[i])) {
 			w = motor::applyRotorSpeedLimit(w, 1.f, state.motor_speed_limit[i]);
 		}
 
+#endif
+
+		if (debug != nullptr) { debug->rotor_speed_limit[i] = w; }
+
 		// 3. pure dead time (0 = pass-through)
+#if FI_MOTOR_DEAD_TIME
 		w = _delay[i].apply(w, now, state.motor_dead_time_s[i]);
+#endif
+
+		if (debug != nullptr) { debug->rotor_speed_dead_time[i] = w; }
 
 		// 4. response lag, in series to the real motor dynamics
+#if FI_MOTOR_RESPONSE_LAG
 		const float tau_up = motor::seriesTimeConstant(state.motor_lag_tau_up_s[i], tau_nominal_s);
 		const float tau_down = motor::seriesTimeConstant(state.motor_lag_tau_down_s[i], tau_nominal_s);
 
@@ -98,14 +156,24 @@ void MotorFaultChain::apply(float control[], int num_controls, const fault_injec
 			_lag[i].synchronize(w);
 		}
 
+#endif
+
+		if (debug != nullptr) { debug->rotor_speed_lag[i] = w; }
+
 		_applied_rotor_speed[i] = w;
 
-		// back to thrust, then loss of effectiveness on thrust level
+		// back to thrust, then 5. loss of effectiveness on thrust level
 		float thrust = motor::thrustFromRotorSpeed(w);
+
+#if FI_MOTOR_LOE
 
 		if (motor::isFaultActive(state.motor_loe[i])) {
 			thrust = motor::applyLossOfEffectiveness(thrust, state.motor_loe[i]);
 		}
+
+#endif
+
+		if (debug != nullptr) { debug->thrust_faulted[i] = thrust; }
 
 		control[i] = thrust;
 	}
@@ -114,8 +182,12 @@ void MotorFaultChain::apply(float control[], int num_controls, const fault_injec
 void MotorFaultChain::reset()
 {
 	for (int i = 0; i < NUM_MOTORS; i++) {
+#if FI_MOTOR_RESPONSE_LAG
 		_lag[i].reset();
+#endif
+#if FI_MOTOR_DEAD_TIME
 		_delay[i].apply(0.f, 0, 0.f);
+#endif
 		_applied_rotor_speed[i] = 0.f;
 	}
 

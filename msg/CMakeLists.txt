@@ -88,6 +88,7 @@ set(msg_files
 	FailsafeFlags.msg
 	FailureDetectorStatus.msg
 	FaultInjectionCommand.msg
+	FaultInjectionMotorDebug.msg
 	FaultInjectionState.msg
 	FlightPhaseEstimation.msg
 	FollowTarget.msg
