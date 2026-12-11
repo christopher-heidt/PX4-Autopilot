@@ -40,6 +40,7 @@
 #include <px4_platform_common/log.h>
 #include <px4_platform_common/posix.h>
 #include <systemlib/mavlink_log.h>
+#include <px4_platform_common/px4_config.h>
 
 using cmd_s = fault_injection_command_s;
 using state_s = fault_injection_state_s;
@@ -422,8 +423,32 @@ uint8_t FaultInjection::handleImuCommand(const fault_injection_command_s &cmd)
 	return state_s::RESULT_ACCEPTED;
 }
 
+/**
+ * GPS faults compiled into this firmware (Kconfig FAULT_INJECTION_GPS_*).
+ * A compiled-out fault is rejected as unsupported, so the GPS mode always stays off.
+ */
+static bool gpsFaultCompiled(uint8_t type)
+{
+	switch (type) {
+#if defined(CONFIG_FAULT_INJECTION_GPS_STUCK)
+	case cmd_s::TYPE_GPS_STUCK: return true;
+#endif
+
+#if defined(CONFIG_FAULT_INJECTION_GPS_SPOOFING)
+	case cmd_s::TYPE_GPS_SPOOFING: return true;
+#endif
+
+	default: return false;
+	}
+}
+
 uint8_t FaultInjection::handleGpsCommand(const fault_injection_command_s &cmd)
 {
+	if (!gpsFaultCompiled(cmd.type)) {
+		PX4_ERR("gps fault type %u is not compiled into this firmware (CONFIG_FAULT_INJECTION_GPS_*)", cmd.type);
+		return state_s::RESULT_UNSUPPORTED;
+	}
+
 	if (cmd.instance != cmd_s::INSTANCE_ALL && cmd.instance >= MAX_GPS_INSTANCES) {
 		return state_s::RESULT_UNSUPPORTED;
 	}
@@ -606,6 +631,10 @@ int FaultInjection::print_status()
 		 FI_MOTOR_ROTOR_SPEED_LOSS ? " rotor-speed-loss" : "", FI_MOTOR_ROTOR_SPEED_LIMIT ? " rotor-speed-limit" : "",
 		 FI_MOTOR_DEAD_TIME ? " deadtime" : "", FI_MOTOR_RESPONSE_LAG ? " delay" : "", FI_MOTOR_LOE ? " loe" : "",
 		 FI_MOTOR_DEBUG ? " (+ debug topic)" : "");
+
+	PX4_INFO("gps faults compiled in:%s%s",
+		 gpsFaultCompiled(cmd_s::TYPE_GPS_STUCK) ? " stuck" : "",
+		 gpsFaultCompiled(cmd_s::TYPE_GPS_SPOOFING) ? " spoofing" : "");
 
 	for (int i = 0; i < state_s::NUM_MOTORS; i++) {
 		if (_state.motor_active_mask & (1u << i)) {
