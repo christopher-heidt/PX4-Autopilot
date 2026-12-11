@@ -72,6 +72,10 @@ public:
 			_motor_faults.apply(_data.control, actuator_motors_s::NUM_CONTROLS, _data.timestamp);
 #endif
 			updateValues(_data.reversible_flags, _thrust_factor, _data.control, actuator_motors_s::NUM_CONTROLS);
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+			// debug topic: chain stages + output after the thrust curve (no-op without FI_MOTOR_DEBUG)
+			_motor_faults.publishDebug(_data.control, actuator_motors_s::NUM_CONTROLS);
+#endif
 		}
 	}
 

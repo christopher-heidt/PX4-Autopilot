@@ -44,12 +44,19 @@
  *
  * Motors without an active fault are passed through bit-exactly; their dynamic
  * states are kept synchronized so that activating a fault does not cause a jump.
+ *
+ * Every stage is compiled in or out on its own (#if FI_MOTOR_*, see
+ * MotorFaultConfig.hpp). A compiled-out stage passes its input through, so a
+ * single fault can be tested or excluded while debugging. Optionally every
+ * intermediate value is written into a fault_injection_motor_debug sample.
  */
 
 #pragma once
 
+#include "MotorFaultConfig.hpp"
 #include "MotorFaultModel.hpp"
 
+#include <uORB/topics/fault_injection_motor_debug.h>
 #include <uORB/topics/fault_injection_state.h>
 
 namespace fault_injection
@@ -76,9 +83,22 @@ public:
 	 * @param state active fault set (fault_injection_state)
 	 * @param tau_nominal_s identified nominal motor time constant (FI_MOT_TAU_NOM)
 	 * @param now timestamp of this sample
+	 * @param debug optional: receives the intermediate values of every stage (thrust_cmd ...
+	 *              thrust_faulted, active_mask, compiled_faults); other fields are left untouched
 	 */
 	void apply(float control[], int num_controls, const fault_injection_state_s &state, float tau_nominal_s,
-		   hrt_abstime now);
+		   hrt_abstime now, fault_injection_motor_debug_s *debug = nullptr);
+
+	/** Bitmask of the stages compiled into this firmware (fault_injection_motor_debug_s::FAULT_*). */
+	static constexpr uint8_t compiledFaults()
+	{
+		return static_cast<uint8_t>(
+			       (FI_MOTOR_ROTOR_SPEED_LOSS ? fault_injection_motor_debug_s::FAULT_ROTOR_SPEED_LOSS : 0)
+			       | (FI_MOTOR_ROTOR_SPEED_LIMIT ? fault_injection_motor_debug_s::FAULT_ROTOR_SPEED_LIMIT : 0)
+			       | (FI_MOTOR_DEAD_TIME ? fault_injection_motor_debug_s::FAULT_DEAD_TIME : 0)
+			       | (FI_MOTOR_RESPONSE_LAG ? fault_injection_motor_debug_s::FAULT_RESPONSE_LAG : 0)
+			       | (FI_MOTOR_LOE ? fault_injection_motor_debug_s::FAULT_LOE : 0));
+	}
 
 	/** Reset all dynamic states (e.g. on disarm). */
 	void reset();
@@ -87,8 +107,12 @@ public:
 	float appliedRotorSpeed(int i) const { return (i >= 0 && i < NUM_MOTORS) ? _applied_rotor_speed[i] : NAN; }
 
 private:
+#if FI_MOTOR_RESPONSE_LAG
 	motor::ResponseLag _lag[NUM_MOTORS] {};
+#endif
+#if FI_MOTOR_DEAD_TIME
 	motor::PureTimeDelay<DELAY_BUFFER_LENGTH> _delay[NUM_MOTORS] {};
+#endif
 	float _applied_rotor_speed[NUM_MOTORS] {};
 	hrt_abstime _last_time{0};
 };

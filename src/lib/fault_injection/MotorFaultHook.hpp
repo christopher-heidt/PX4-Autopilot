@@ -38,6 +38,10 @@
  * active fault set, reads FI_MOT_TAU_NOM and applies the MotorFaultChain to
  * actuator_motors before the PX4 thrust curve. Used by every output driver
  * (pwm_out, dshot, uavcan, SITL) through lib/mixer_module.
+ *
+ * With FI_MOTOR_DEBUG, every sample is also published as fault_injection_motor_debug:
+ * apply() records the chain stages, publishDebug() adds the motor output after the
+ * thrust curve and the measured rotor speed (esc_status) and publishes.
  */
 
 #pragma once
@@ -49,6 +53,13 @@
 #include <uORB/SubscriptionInterval.hpp>
 #include <uORB/topics/fault_injection_state.h>
 #include <uORB/topics/parameter_update.h>
+
+#if FI_MOTOR_DEBUG
+#include <uORB/PublicationMulti.hpp>
+#include <uORB/topics/actuator_motors.h>
+#include <uORB/topics/esc_status.h>
+#include <uORB/topics/fault_injection_motor_debug.h>
+#endif
 
 namespace fault_injection
 {
@@ -66,6 +77,14 @@ public:
 	 */
 	void apply(float control[], int num_controls, hrt_abstime now);
 
+	/**
+	 * Publish the debug sample of the last apply() call (no-op without FI_MOTOR_DEBUG
+	 * or while the fault_injection module is not running).
+	 * @param output motor output after the thrust curve, [-1, 1] (FunctionMotors::updateValues)
+	 * @param num_outputs number of entries
+	 */
+	void publishDebug(const float output[], int num_outputs);
+
 private:
 	void updateParams();
 
@@ -79,6 +98,15 @@ private:
 	float _tau_nominal_s{0.025f};
 
 	MotorFaultChain _chain;
+
+#if FI_MOTOR_DEBUG
+	void updateMeasuredRotorSpeed();
+
+	uORB::PublicationMulti<fault_injection_motor_debug_s> _debug_pub{ORB_ID(fault_injection_motor_debug)};
+	uORB::Subscription _esc_status_sub{ORB_ID(esc_status)};
+	fault_injection_motor_debug_s _debug{};
+	bool _debug_pending{false};
+#endif
 };
 
 } // namespace fault_injection

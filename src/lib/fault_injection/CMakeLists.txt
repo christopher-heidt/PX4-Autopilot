@@ -51,6 +51,8 @@ target_link_libraries(fault_injection_hooks PUBLIC fault_injection_lib sensor_ca
 
 px4_add_unit_gtest(SRC MotorFaultModelTest.cpp LINKLIBS fault_injection_lib)
 px4_add_unit_gtest(SRC MotorFaultChainTest.cpp LINKLIBS fault_injection_lib)
+# chain compiled with every fault switched off (includes MotorFaultChain.cpp itself)
+px4_add_unit_gtest(SRC MotorFaultChainDisabledTest.cpp)
 px4_add_unit_gtest(SRC GyroFaultModelTest.cpp LINKLIBS fault_injection_lib)
 px4_add_unit_gtest(SRC GpsFaultModelTest.cpp LINKLIBS fault_injection_lib)
 px4_add_unit_gtest(SRC BatteryLeakModelTest.cpp LINKLIBS fault_injection_lib)

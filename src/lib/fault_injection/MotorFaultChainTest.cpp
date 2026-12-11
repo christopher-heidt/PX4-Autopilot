@@ -104,6 +104,7 @@ TEST(MotorFaultChain, DisabledStateIsIgnored)
 	EXPECT_EQ(c[0], 0.6f);
 }
 
+#if FI_MOTOR_LOE
 TEST(MotorFaultChain, LossOfEffectivenessScalesThrustOfSelectedMotorOnly)
 {
 	MotorFaultChain chain;
@@ -118,7 +119,9 @@ TEST(MotorFaultChain, LossOfEffectivenessScalesThrustOfSelectedMotorOnly)
 
 	for (int i = 1; i < 8; i++) { EXPECT_EQ(c[i], 0.5f); }
 }
+#endif
 
+#if FI_MOTOR_ROTOR_SPEED_LOSS
 TEST(MotorFaultChain, RotorSpeedLossActsOnRotorSpeed)
 {
 	// s = 0.8 on rotor speed -> thrust effectiveness s^2 = 0.64 (rotorSpeedLossThrustEffectiveness)
@@ -133,7 +136,9 @@ TEST(MotorFaultChain, RotorSpeedLossActsOnRotorSpeed)
 	EXPECT_NEAR(c[1], 0.5f * 0.64f, 1e-6f);
 	EXPECT_NEAR(chain.appliedRotorSpeed(1), 0.8f * sqrtf(0.5f), 1e-6f);
 }
+#endif
 
+#if FI_MOTOR_ROTOR_SPEED_LIMIT
 TEST(MotorFaultChain, RotorSpeedLimitClipsOnlyAboveCapability)
 {
 	MotorFaultChain chain;
@@ -150,7 +155,9 @@ TEST(MotorFaultChain, RotorSpeedLimitClipsOnlyAboveCapability)
 	EXPECT_NEAR(c[0], 0.49f, 1e-6f);
 	EXPECT_NEAR(c[1], 0.25f, 1e-6f);
 }
+#endif
 
+#if FI_MOTOR_ROTOR_SPEED_LOSS && FI_MOTOR_ROTOR_SPEED_LIMIT && FI_MOTOR_LOE
 TEST(MotorFaultChain, SpeedLossBeforeSpeedLimitAndLoeOnThrust)
 {
 	// plugin test MotorCombinedFaults: w = 1 -> 0.8 -> limit 0.7; then LoE 0.64 on thrust
@@ -167,7 +174,9 @@ TEST(MotorFaultChain, SpeedLossBeforeSpeedLimitAndLoeOnThrust)
 	EXPECT_NEAR(chain.appliedRotorSpeed(0), 0.7f, 1e-6f);
 	EXPECT_NEAR(c[0], 0.64f * 0.49f, 1e-6f);
 }
+#endif
 
+#if FI_MOTOR_RESPONSE_LAG
 TEST(MotorFaultChain, ResponseLagUsesSeriesTimeConstant)
 {
 	// fault tau 0.2 s, nominal 0.025 s -> additional PT1 0.175 s on rotor speed
@@ -195,7 +204,9 @@ TEST(MotorFaultChain, ResponseLagUsesSeriesTimeConstant)
 	EXPECT_NEAR(c[0], w_expected * w_expected, 2e-3f);
 	EXPECT_EQ(c[1], 1.f);
 }
+#endif
 
+#if FI_MOTOR_DEAD_TIME
 TEST(MotorFaultChain, DeadTimeHoldsPreviousCommand)
 {
 	MotorFaultChain chain;
@@ -223,6 +234,7 @@ TEST(MotorFaultChain, DeadTimeHoldsPreviousCommand)
 
 	EXPECT_NEAR(c[0], 1.f, 1e-6f);
 }
+#endif
 
 TEST(MotorFaultChain, StoppedMotorStaysStopped)
 {
@@ -239,6 +251,7 @@ TEST(MotorFaultChain, StoppedMotorStaysStopped)
 	EXPECT_FALSE(PX4_ISFINITE(c[0]));
 }
 
+#if FI_MOTOR_LOE
 TEST(MotorFaultChain, ClearingFaultRestoresCommandImmediately)
 {
 	MotorFaultChain chain;
@@ -255,3 +268,65 @@ TEST(MotorFaultChain, ClearingFaultRestoresCommandImmediately)
 	chain.apply(c, 8, state, kTauNominal, 2000);
 	EXPECT_EQ(c[0], 0.6f);
 }
+#endif
+
+#if FI_MOTOR_ROTOR_SPEED_LOSS && FI_MOTOR_ROTOR_SPEED_LIMIT && FI_MOTOR_LOE
+TEST(MotorFaultChain, DebugRecordsEveryStage)
+{
+	// w = 1 -> loss 0.8 -> limit 0.7 -> (no dead time, no lag) -> T = 0.49 -> LoE 0.64
+	MotorFaultChain chain;
+	auto state = neutralState();
+	state.motor_speed_loss[0] = 0.8f;
+	state.motor_speed_limit[0] = 0.7f;
+	state.motor_loe[0] = 0.64f;
+	state.motor_active_mask = 1;
+	float c[8];
+	fill(c, 1.f);
+	c[1] = 0.25f;
+	c[2] = NAN;
+	fault_injection_motor_debug_s debug{};
+	chain.apply(c, 8, state, kTauNominal, 1000, &debug);
+
+	EXPECT_EQ(debug.active_mask, 1);
+	EXPECT_EQ(debug.compiled_faults, MotorFaultChain::compiledFaults());
+	EXPECT_EQ(debug.thrust_cmd[0], 1.f);
+	EXPECT_NEAR(debug.rotor_speed_cmd[0], 1.f, 1e-6f);
+	EXPECT_NEAR(debug.rotor_speed_loss[0], 0.8f, 1e-6f);
+	EXPECT_NEAR(debug.rotor_speed_limit[0], 0.7f, 1e-6f);
+	EXPECT_NEAR(debug.rotor_speed_dead_time[0], 0.7f, 1e-6f);
+	EXPECT_NEAR(debug.rotor_speed_lag[0], 0.7f, 1e-6f);
+	EXPECT_NEAR(debug.thrust_faulted[0], 0.64f * 0.49f, 1e-6f);
+	EXPECT_EQ(debug.thrust_faulted[0], c[0]);
+
+	// inactive motor: every stage equals the command
+	EXPECT_EQ(debug.thrust_cmd[1], 0.25f);
+	EXPECT_NEAR(debug.rotor_speed_lag[1], 0.5f, 1e-6f);
+	EXPECT_EQ(debug.thrust_faulted[1], 0.25f);
+
+	// stopped motor
+	EXPECT_FALSE(PX4_ISFINITE(debug.rotor_speed_cmd[2]));
+	EXPECT_FALSE(PX4_ISFINITE(debug.thrust_faulted[2]));
+}
+#endif
+
+#if FI_MOTOR_DEAD_TIME
+TEST(MotorFaultChain, DebugShowsDeadTimeStage)
+{
+	MotorFaultChain chain;
+	auto state = neutralState();
+	float c[8];
+	fill(c, 0.25f);
+	chain.apply(c, 8, state, kTauNominal, 1000);
+
+	state.motor_dead_time_s[0] = 0.05f;
+	state.motor_active_mask = 1;
+	fault_injection_motor_debug_s debug{};
+	fill(c, 1.f);
+	chain.apply(c, 8, state, kTauNominal, 2000, &debug);
+
+	// command already 1, the dead-time stage still outputs the old rotor speed 0.5
+	EXPECT_NEAR(debug.rotor_speed_limit[0], 1.f, 1e-6f);
+	EXPECT_NEAR(debug.rotor_speed_dead_time[0], 0.5f, 1e-6f);
+	EXPECT_NEAR(debug.thrust_faulted[0], 0.25f, 1e-6f);
+}
+#endif

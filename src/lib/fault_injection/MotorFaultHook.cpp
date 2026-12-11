@@ -74,7 +74,78 @@ void MotorFaultHook::apply(float control[], int num_controls, hrt_abstime now)
 
 	// Always run the chain (it passes inactive motors through bit-exactly) so that its
 	// dynamic states stay synchronized and activating a lag/dead time causes no jump.
+#if FI_MOTOR_DEBUG
+	_debug.timestamp_sample = now;
+	_chain.apply(control, num_controls, _state, _tau_nominal_s, now, &_debug);
+	_debug_pending = true;
+#else
 	_chain.apply(control, num_controls, _state, _tau_nominal_s, now);
+#endif
 }
+
+void MotorFaultHook::publishDebug(const float output[], int num_outputs)
+{
+#if FI_MOTOR_DEBUG
+
+	if (!_debug_pending) {
+		return;
+	}
+
+	_debug_pending = false;
+
+	for (int i = 0; i < fault_injection_motor_debug_s::NUM_MOTORS; i++) {
+		_debug.output[i] = (i < num_outputs) ? output[i] : NAN;
+	}
+
+	updateMeasuredRotorSpeed();
+
+	_debug.timestamp = hrt_absolute_time();
+	_debug_pub.publish(_debug);
+#else
+	(void)output;
+	(void)num_outputs;
+#endif
+}
+
+#if FI_MOTOR_DEBUG
+void MotorFaultHook::updateMeasuredRotorSpeed()
+{
+	esc_status_s esc_status;
+
+	if (!_esc_status_sub.update(&esc_status)) {
+		if (_debug.esc_timestamp == 0) {
+			for (int i = 0; i < fault_injection_motor_debug_s::NUM_MOTORS; i++) {
+				_debug.rotor_speed_measured[i] = NAN;
+			}
+		}
+
+		return; // keep the last measurement
+	}
+
+	for (int i = 0; i < fault_injection_motor_debug_s::NUM_MOTORS; i++) {
+		_debug.rotor_speed_measured[i] = NAN;
+	}
+
+	const int count = math::min((int)esc_status.esc_count, (int)esc_status_s::CONNECTED_ESC_MAX);
+
+	for (int j = 0; j < count; j++) {
+		if ((esc_status.esc_online_flags & (1u << j)) == 0) {
+			continue;
+		}
+
+		// actuator_function (Motor1 = 101 ...) if the ESC driver sets it, else ESC index = motor index (SITL gz)
+		const uint8_t function = esc_status.esc[j].actuator_function;
+		const int motor = (function >= actuator_motors_s::ACTUATOR_FUNCTION_MOTOR1
+				   && function < actuator_motors_s::ACTUATOR_FUNCTION_MOTOR1 + fault_injection_motor_debug_s::NUM_MOTORS)
+				  ? function - actuator_motors_s::ACTUATOR_FUNCTION_MOTOR1 : j;
+
+		if (motor < fault_injection_motor_debug_s::NUM_MOTORS) {
+			_debug.rotor_speed_measured[motor] = static_cast<float>(esc_status.esc[j].esc_rpm);
+		}
+	}
+
+	_debug.esc_timestamp = esc_status.timestamp;
+}
+#endif
 
 } // namespace fault_injection

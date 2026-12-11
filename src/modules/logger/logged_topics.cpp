@@ -69,6 +69,7 @@ void LoggedTopics::add_default_topics()
 	add_topic("failsafe_flags");
 	add_optional_topic("fault_injection_command");
 	add_optional_topic("fault_injection_state");
+	add_optional_topic_multi("fault_injection_motor_debug", 10, 2);
 	add_optional_topic("follow_target", 500);
 	add_optional_topic("follow_target_estimator", 200);
 	add_optional_topic("follow_target_status", 400);
