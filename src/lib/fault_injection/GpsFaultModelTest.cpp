@@ -47,6 +47,7 @@ using namespace fault_injection::gps;
 
 namespace
 {
+#if defined(CONFIG_FAULT_INJECTION_GPS_STUCK) || defined(CONFIG_FAULT_INJECTION_GPS_SPOOFING)
 GpsSample makeSample(double lat, double lon, double alt, double vn, double ve, double vd)
 {
 	GpsSample s;
@@ -68,6 +69,7 @@ void expectSampleEqual(const GpsSample &actual, const GpsSample &expected)
 	EXPECT_DOUBLE_EQ(actual.velocity_e_m_s, expected.velocity_e_m_s);
 	EXPECT_DOUBLE_EQ(actual.velocity_d_m_s, expected.velocity_d_m_s);
 }
+#endif
 
 #if defined(CONFIG_FAULT_INJECTION_GPS_SPOOFING)
 GpsSample spoof(GpsSpoofingFault &fault, const GpsSample &input, double dt)

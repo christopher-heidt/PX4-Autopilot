@@ -55,6 +55,8 @@
 #include <uORB/topics/fault_injection_state.h>
 #include <uORB/topics/sensor_gps.h>
 
+#if defined(CONFIG_FAULT_INJECTION_GPS)
+
 namespace fault_injection
 {
 
@@ -91,3 +93,5 @@ private:
 };
 
 } // namespace fault_injection
+
+#endif

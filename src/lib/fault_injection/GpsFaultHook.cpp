@@ -41,6 +41,8 @@
 #error "CONFIG_FAULT_INJECTION_GPS needs at least one of CONFIG_FAULT_INJECTION_GPS_STUCK / _SPOOFING"
 #endif
 
+#if defined(CONFIG_FAULT_INJECTION_GPS)
+
 namespace fault_injection
 {
 
@@ -146,3 +148,5 @@ bool GpsFaultHook::apply(sensor_gps_s &gps, int instance)
 }
 
 } // namespace fault_injection
+
+#endif
