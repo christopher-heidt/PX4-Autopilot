@@ -46,6 +46,7 @@
 #pragma once
 
 #include <drivers/drv_hrt.h>
+#include <lib/fault_injection/MotorFaultConfig.hpp>
 #include <lib/perf/perf_counter.h>
 #include <px4_platform_common/defines.h>
 #include <px4_platform_common/module.h>
@@ -53,6 +54,7 @@
 #include <px4_platform_common/px4_work_queue/ScheduledWorkItem.hpp>
 #include <uORB/Publication.hpp>
 #include <uORB/Subscription.hpp>
+#include <uORB/SubscriptionCallback.hpp>
 #include <uORB/SubscriptionInterval.hpp>
 #include <uORB/topics/fault_injection_command.h>
 #include <uORB/topics/fault_injection_state.h>
@@ -93,6 +95,11 @@ private:
 	static constexpr hrt_abstime RUN_INTERVAL{20_ms};
 	static constexpr hrt_abstime PUBLISH_INTERVAL{500_ms};
 
+	// Self-healing: the periodic hrt callout of this work item has been observed to get lost in SITL
+	// (lp_default). Commands and vehicle_status therefore also wake the module via uORB callbacks, and a gap
+	// between two runs that is much longer than RUN_INTERVAL re-arms the interval.
+	static constexpr hrt_abstime SCHEDULE_GAP_MAX{100_ms};
+
 	void Run() override;
 
 	void updateParams() override;
@@ -116,8 +123,8 @@ private:
 
 	static const char *unitName(uint8_t unit);
 
-	uORB::Subscription _command_sub{ORB_ID(fault_injection_command)};
-	uORB::Subscription _vehicle_status_sub{ORB_ID(vehicle_status)};
+	uORB::SubscriptionCallbackWorkItem _command_sub{this, ORB_ID(fault_injection_command)};
+	uORB::SubscriptionCallbackWorkItem _vehicle_status_sub{this, ORB_ID(vehicle_status)};
 	uORB::SubscriptionInterval _parameter_update_sub{ORB_ID(parameter_update), 1_s};
 
 	uORB::Publication<fault_injection_state_s> _state_pub{ORB_ID(fault_injection_state)};
@@ -129,6 +136,9 @@ private:
 	bool _armed{false};
 	bool _state_changed{true};
 	hrt_abstime _last_publish{0};
+	hrt_abstime _last_run{0};
+	uint32_t _schedule_rearm_count{0};
+	hrt_abstime _last_gap{0};
 
 	perf_counter_t _cycle_perf{perf_alloc(PC_ELAPSED, MODULE_NAME": cycle")};
 

@@ -91,6 +91,15 @@ bool FaultInjection::init()
 {
 	_state_pub.advertise();
 	publishState(hrt_absolute_time());
+
+	if (!_command_sub.registerCallback()) {
+		PX4_ERR("command callback registration failed");
+		return false;
+	}
+
+	// vehicle_status is published at >= 2 Hz and acts as a watchdog wake-up for the gap detection below.
+	_vehicle_status_sub.registerCallback();
+
 	ScheduleOnInterval(RUN_INTERVAL);
 	return true;
 }
@@ -104,6 +113,8 @@ void FaultInjection::updateParams()
 void FaultInjection::Run()
 {
 	if (should_exit()) {
+		_command_sub.unregisterCallback();
+		_vehicle_status_sub.unregisterCallback();
 		ScheduleClear();
 		exit_and_cleanup();
 		return;
@@ -112,6 +123,19 @@ void FaultInjection::Run()
 	perf_begin(_cycle_perf);
 
 	const hrt_abstime now = hrt_absolute_time();
+
+	// Callbacks only add runs. If the interval is alive, two runs are never much more than RUN_INTERVAL apart,
+	// so a long gap means the periodic callout was lost: re-arm it.
+	if (_last_run != 0 && now > _last_run + SCHEDULE_GAP_MAX) {
+		_last_gap = now - _last_run;
+		_schedule_rearm_count++;
+		ScheduleClear();
+		ScheduleOnInterval(RUN_INTERVAL);
+		PX4_WARN("scheduling gap %.3f s, interval re-armed (%" PRIu32 ")", (double)(_last_gap * 1e-6),
+			 _schedule_rearm_count);
+	}
+
+	_last_run = now;
 
 	if (_parameter_update_sub.updated()) {
 		parameter_update_s param_update;
@@ -227,9 +251,36 @@ uint8_t FaultInjection::handleCommand(const fault_injection_command_s &cmd, hrt_
 	return result;
 }
 
+/**
+ * Motor faults compiled into this firmware (MotorFaultConfig.hpp, Kconfig
+ * FAULT_INJECTION_MOTOR_*). A compiled-out fault is rejected as unsupported,
+ * so its state value always stays neutral.
+ */
+static bool motorFaultCompiled(uint8_t type)
+{
+	switch (type) {
+	case cmd_s::TYPE_MOTOR_LOE: return FI_MOTOR_LOE;
+
+	case cmd_s::TYPE_MOTOR_ROTOR_SPEED_LOSS: return FI_MOTOR_ROTOR_SPEED_LOSS;
+
+	case cmd_s::TYPE_MOTOR_ROTOR_SPEED_LIMIT: return FI_MOTOR_ROTOR_SPEED_LIMIT;
+
+	case cmd_s::TYPE_MOTOR_DELAY: return FI_MOTOR_RESPONSE_LAG;
+
+	case cmd_s::TYPE_MOTOR_DEAD_TIME: return FI_MOTOR_DEAD_TIME;
+
+	default: return false;
+	}
+}
+
 uint8_t FaultInjection::handleMotorCommand(const fault_injection_command_s &cmd)
 {
 	const bool all = (cmd.instance == cmd_s::INSTANCE_ALL);
+
+	if (!motorFaultCompiled(cmd.type)) {
+		PX4_ERR("motor fault type %u is not compiled into this firmware (CONFIG_FAULT_INJECTION_MOTOR_*)", cmd.type);
+		return state_s::RESULT_UNSUPPORTED;
+	}
 
 	if (!all && cmd.instance >= state_s::NUM_MOTORS) {
 		return state_s::RESULT_UNSUPPORTED;
@@ -551,6 +602,11 @@ int FaultInjection::print_status()
 		}
 	}
 
+	PX4_INFO("motor faults compiled in:%s%s%s%s%s%s",
+		 FI_MOTOR_ROTOR_SPEED_LOSS ? " rotor-speed-loss" : "", FI_MOTOR_ROTOR_SPEED_LIMIT ? " rotor-speed-limit" : "",
+		 FI_MOTOR_DEAD_TIME ? " deadtime" : "", FI_MOTOR_RESPONSE_LAG ? " delay" : "", FI_MOTOR_LOE ? " loe" : "",
+		 FI_MOTOR_DEBUG ? " (+ debug topic)" : "");
+
 	for (int i = 0; i < state_s::NUM_MOTORS; i++) {
 		if (_state.motor_active_mask & (1u << i)) {
 			PX4_INFO("motor %d: LoE %.2f, speed loss %.2f, speed limit %.2f, lag %.3f/%.3f s, dead time %.3f s", i,
@@ -580,6 +636,11 @@ int FaultInjection::print_status()
 
 	if (!anyFaultActive()) {
 		PX4_INFO("no active faults");
+	}
+
+	if (_schedule_rearm_count > 0) {
+		PX4_INFO("scheduling interval re-armed %" PRIu32 " times (last gap %.3f s)", _schedule_rearm_count,
+			 (double)(_last_gap * 1e-6));
 	}
 
 	perf_print_counter(_cycle_perf);

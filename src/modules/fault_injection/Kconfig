@@ -4,3 +4,50 @@ menuconfig MODULES_FAULT_INJECTION
 	---help---
 		Enable fault injection for flight tests (motor, IMU, GPS and battery
 		faults based on the ADP Gazebo fault plugins). Requires SYS_FAILURE_EN = 1.
+
+if MODULES_FAULT_INJECTION
+
+	# Motor faults: every stage of the motor fault chain can be compiled in or out
+	# on its own (src/lib/fault_injection/MotorFaultConfig.hpp). A compiled-out
+	# fault is rejected by the fault_injection command ("unsupported") and its
+	# stage passes the rotor speed / thrust through unchanged.
+
+	config FAULT_INJECTION_MOTOR_ROTOR_SPEED_LOSS
+		bool "Motor fault: rotor-speed loss"
+		default y
+		---help---
+			w = s * w_cmd (fault_injection motor rotor-speed-loss)
+
+	config FAULT_INJECTION_MOTOR_ROTOR_SPEED_LIMIT
+		bool "Motor fault: rotor-speed limit"
+		default y
+		---help---
+			w = min(w, c * w_max) (fault_injection motor rotor-speed-limit)
+
+	config FAULT_INJECTION_MOTOR_DEAD_TIME
+		bool "Motor fault: dead time"
+		default y
+		---help---
+			Pure time delay of the rotor-speed command (fault_injection motor deadtime)
+
+	config FAULT_INJECTION_MOTOR_RESPONSE_LAG
+		bool "Motor fault: response lag"
+		default y
+		---help---
+			Additional PT1 in series to the motor dynamics (fault_injection motor delay)
+
+	config FAULT_INJECTION_MOTOR_LOE
+		bool "Motor fault: loss of effectiveness"
+		default y
+		---help---
+			T = e * T on thrust level (fault_injection motor loe)
+
+	config FAULT_INJECTION_MOTOR_DEBUG
+		bool "Motor fault chain debug topic"
+		default y
+		---help---
+			Publish fault_injection_motor_debug with every intermediate value of the
+			motor fault chain (controller thrust -> rotor speed per stage -> motor
+			output -> measured rotor speed from esc_status) and log it.
+
+endif
