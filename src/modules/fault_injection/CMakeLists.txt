@@ -40,4 +40,5 @@ px4_add_module(
 		FaultInjection.hpp
 	DEPENDS
 		px4_work_queue
+		fault_injection_lib
 )

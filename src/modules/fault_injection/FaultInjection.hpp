@@ -47,6 +47,7 @@
 
 #include <drivers/drv_hrt.h>
 #include <lib/fault_injection/MotorFaultConfig.hpp>
+#include <lib/fault_injection/SafetyMonitor.hpp>
 #include <lib/perf/perf_counter.h>
 #include <px4_platform_common/defines.h>
 #include <px4_platform_common/module.h>
@@ -56,6 +57,19 @@
 #include <uORB/Subscription.hpp>
 #include <uORB/SubscriptionCallback.hpp>
 #include <uORB/SubscriptionInterval.hpp>
+#include <uORB/Subscription.hpp>
+#include <uORB/SubscriptionMultiArray.hpp>
+#include <uORB/topics/battery_status.h>
+#include <uORB/topics/failsafe_flags.h>
+#include <uORB/topics/manual_control_setpoint.h>
+#include <uORB/topics/sensor_gps.h>
+#include <uORB/topics/vehicle_angular_velocity.h>
+#include <uORB/topics/vehicle_attitude.h>
+#include <uORB/topics/vehicle_attitude_setpoint.h>
+#include <uORB/topics/vehicle_command.h>
+#include <uORB/topics/vehicle_control_mode.h>
+#include <uORB/topics/vehicle_land_detected.h>
+#include <uORB/topics/vehicle_rates_setpoint.h>
 #include <uORB/topics/fault_injection_command.h>
 #include <uORB/topics/fault_injection_state.h>
 #include <uORB/topics/parameter_update.h>
@@ -82,6 +96,9 @@ public:
 	int print_status() override;
 
 	bool init();
+
+	/** Block 1 of the safety concept: pre-flight check of the configuration ("fault_injection check"). */
+	static int checkConfiguration();
 
 	/** Maximum dead time supported by the mixer ring buffer [s]. */
 	static constexpr float DEAD_TIME_BUFFER_MAX_S = 0.25f;
@@ -123,11 +140,70 @@ private:
 
 	static const char *unitName(uint8_t unit);
 
+	// Safety concept (blocks 3 to 5 and abort layer, see SafetyMonitor.hpp)
+
+	/** Collect the inputs, run the safety monitor and execute its output. */
+	void updateSafety(hrt_abstime now, const vehicle_status_s &vehicle_status);
+
+	fault_injection::safety::Inputs collectSafetyInputs(hrt_abstime now, const vehicle_status_s &vehicle_status);
+
+	fault_injection::safety::Limits safetyLimits() const;
+
+	/** Block 5: switch to the stabilizing mode (FI_SAF_MODE). */
+	void requestStabilizingMode(const vehicle_status_s &vehicle_status);
+
+	/** Abort layer: force disarm (motors off). */
+	void forceDisarm(const vehicle_status_s &vehicle_status);
+
+	void publishVehicleCommand(vehicle_command_s &cmd, const vehicle_status_s &vehicle_status);
+
+	/** Placeholder: emergency stop input (team decision, not implemented). */
+	bool readEmergencyStop() const { return false; }
+
+	/** Placeholder: geofence breach on raw GPS (team decision, not implemented). */
+	bool readGeofenceBreach() const { return false; }
+
+	static void triggerText(uint16_t triggers, char *buf, size_t len);
+
 	uORB::SubscriptionCallbackWorkItem _command_sub{this, ORB_ID(fault_injection_command)};
 	uORB::SubscriptionCallbackWorkItem _vehicle_status_sub{this, ORB_ID(vehicle_status)};
 	uORB::SubscriptionInterval _parameter_update_sub{ORB_ID(parameter_update), 1_s};
 
 	uORB::Publication<fault_injection_state_s> _state_pub{ORB_ID(fault_injection_state)};
+
+	// Safety concept inputs
+	uORB::Subscription _vehicle_attitude_sub{ORB_ID(vehicle_attitude)};
+	uORB::Subscription _vehicle_attitude_setpoint_sub{ORB_ID(vehicle_attitude_setpoint)};
+	uORB::Subscription _vehicle_angular_velocity_sub{ORB_ID(vehicle_angular_velocity)};
+	uORB::Subscription _vehicle_rates_setpoint_sub{ORB_ID(vehicle_rates_setpoint)};
+	uORB::Subscription _vehicle_control_mode_sub{ORB_ID(vehicle_control_mode)};
+	uORB::Subscription _vehicle_land_detected_sub{ORB_ID(vehicle_land_detected)};
+	uORB::Subscription _sensor_gps_sub{ORB_ID(sensor_gps), 0};
+	uORB::Subscription _manual_control_setpoint_sub{ORB_ID(manual_control_setpoint)};
+	uORB::Subscription _failsafe_flags_sub{ORB_ID(failsafe_flags)};
+	uORB::SubscriptionMultiArray<battery_status_s, battery_status_s::MAX_INSTANCES> _battery_status_subs{ORB_ID::battery_status};
+
+	uORB::Publication<vehicle_command_s> _vehicle_command_pub{ORB_ID(vehicle_command)};
+
+	vehicle_attitude_s _vehicle_attitude{};
+	vehicle_attitude_setpoint_s _vehicle_attitude_setpoint{};
+	vehicle_angular_velocity_s _vehicle_angular_velocity{};
+	vehicle_rates_setpoint_s _vehicle_rates_setpoint{};
+	vehicle_control_mode_s _vehicle_control_mode{};
+	vehicle_land_detected_s _vehicle_land_detected{};
+	sensor_gps_s _sensor_gps{};
+	manual_control_setpoint_s _manual_control_setpoint{};
+	failsafe_flags_s _failsafe_flags{};
+	vehicle_status_s _vehicle_status{};
+
+	fault_injection::safety::SafetyMonitor _safety;
+	hrt_abstime _last_safety_update{0};
+
+	// Edge detection: PX4 conditions trigger when they become active, so a state that was
+	// already present before the fault (e.g. no RC in SITL) does not clear every new fault.
+	bool _px4_failsafe_prev{false};
+	bool _rc_lost_prev{false};
+	bool _battery_warning_prev{false};
 
 	orb_advert_t _mavlink_log_pub{nullptr};
 
@@ -153,6 +229,25 @@ private:
 		(ParamFloat<px4::params::FI_BAT_RLK_MIN>) _param_fi_bat_rlk_min,
 		(ParamFloat<px4::params::FI_DUR_MAX>) _param_fi_dur_max,
 		(ParamBool<px4::params::FI_DISARM_CLR>) _param_fi_disarm_clr,
-		(ParamBool<px4::params::FI_ALLOW_DISARM>) _param_fi_allow_disarm
+		(ParamBool<px4::params::FI_ALLOW_DISARM>) _param_fi_allow_disarm,
+		(ParamBool<px4::params::FI_SAF_EN>) _param_fi_saf_en,
+		(ParamInt<px4::params::FI_RST_AUX>) _param_fi_rst_aux,
+		(ParamFloat<px4::params::FI_SAF_TILT>) _param_fi_saf_tilt,
+		(ParamFloat<px4::params::FI_SAF_ATT_ERR>) _param_fi_saf_att_err,
+		(ParamFloat<px4::params::FI_SAF_RATE_ERR>) _param_fi_saf_rate_err,
+		(ParamFloat<px4::params::FI_SAF_VEL_MAX>) _param_fi_saf_vel_max,
+		(ParamFloat<px4::params::FI_SAF_TRIG_T>) _param_fi_saf_trig_t,
+		(ParamBool<px4::params::FI_SAF_FS>) _param_fi_saf_fs,
+		(ParamBool<px4::params::FI_SAF_BAT>) _param_fi_saf_bat,
+		(ParamBool<px4::params::FI_SAF_STICK>) _param_fi_saf_stick,
+		(ParamInt<px4::params::FI_SAF_MODE>) _param_fi_saf_mode,
+		(ParamFloat<px4::params::FI_SAF_CALM_ATT>) _param_fi_saf_calm_att,
+		(ParamFloat<px4::params::FI_SAF_CALM_RATE>) _param_fi_saf_calm_rate,
+		(ParamFloat<px4::params::FI_SAF_CALM_T>) _param_fi_saf_calm_t,
+		(ParamBool<px4::params::FI_SAF_LOCK>) _param_fi_saf_lock,
+		(ParamFloat<px4::params::FI_ABT_TILT>) _param_fi_abt_tilt,
+		(ParamFloat<px4::params::FI_ABT_TILT_T>) _param_fi_abt_tilt_t,
+		(ParamBool<px4::params::FI_ABT_ESTOP>) _param_fi_abt_estop,
+		(ParamBool<px4::params::FI_ABT_GF>) _param_fi_abt_gf
 	)
 };
