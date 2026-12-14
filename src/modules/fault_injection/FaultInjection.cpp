@@ -594,8 +594,9 @@ void FaultInjection::updateMotorActiveMask()
 
 bool FaultInjection::anyFaultActive() const
 {
+	// imu_instance 255 means "none" and "all IMUs", so check the bias itself
 	return _state.motor_active_mask != 0
-	       || _state.imu_instance != 255
+	       || fabsf(_state.gyro_bias[0]) > 0.f || fabsf(_state.gyro_bias[1]) > 0.f || fabsf(_state.gyro_bias[2]) > 0.f
 	       || _state.gps_mode != state_s::GPS_MODE_OFF
 	       || _state.battery_leak_resistance_ohm > 0.f;
 }
@@ -646,6 +647,7 @@ fault_injection::safety::Limits FaultInjection::safetyLimits() const
 	lim.att_error = math::radians(_param_fi_saf_att_err.get());
 	lim.rate_error = math::radians(_param_fi_saf_rate_err.get());
 	lim.velocity = _param_fi_saf_vel_max.get();
+	lim.ref_tilt = math::radians(_param_fi_saf_ref_tilt.get());
 	lim.trigger_time = _param_fi_saf_trig_t.get();
 	lim.use_failsafe = _param_fi_saf_fs.get();
 	lim.use_battery = _param_fi_saf_bat.get();
@@ -659,6 +661,43 @@ fault_injection::safety::Limits FaultInjection::safetyLimits() const
 	lim.abort_estop = _param_fi_abt_estop.get();
 	lim.abort_geofence = _param_fi_abt_gf.get();
 	return lim;
+}
+
+bool FaultInjection::referenceTilt(hrt_abstime now, float &tilt)
+{
+	_ref_ekf_instance = -1;
+
+	// Only for a gyro fault on one IMU. "All IMUs" (255) leaves no clean reference.
+	const bool gyro_fault = fabsf(_state.gyro_bias[0]) > 0.f || fabsf(_state.gyro_bias[1]) > 0.f
+				|| fabsf(_state.gyro_bias[2]) > 0.f;
+
+	if (!gyro_fault || _state.imu_instance >= MAX_REF_EKF) {
+		return false;
+	}
+
+	sensor_gyro_s gyro{};
+
+	if (!_sensor_gyro_subs[_state.imu_instance].copy(&gyro) || gyro.device_id == 0) {
+		return false;
+	}
+
+	for (uint8_t i = 0; i < MAX_REF_EKF; i++) {
+		estimator_status_s status{};
+		vehicle_attitude_s att{};
+
+		if (_estimator_status_subs[i].copy(&status) && status.gyro_device_id != 0
+		    && status.gyro_device_id != gyro.device_id && status.filter_fault_flags == 0
+		    && _estimator_attitude_subs[i].copy(&att) && fresh(att.timestamp, now, SAFETY_DATA_TIMEOUT)) {
+			tilt = tiltAngle(matrix::Quatf{att.q});
+
+			if (PX4_ISFINITE(tilt)) {
+				_ref_ekf_instance = i;
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 fault_injection::safety::Inputs FaultInjection::collectSafetyInputs(hrt_abstime now,
@@ -718,6 +757,9 @@ fault_injection::safety::Inputs FaultInjection::collectSafetyInputs(hrt_abstime 
 		in.velocity = matrix::Vector2f{_sensor_gps.vel_n_m_s, _sensor_gps.vel_e_m_s}.norm();
 		in.velocity_valid = PX4_ISFINITE(in.velocity);
 	}
+
+	// Tilt of the reference EKF (other IMU), not falsified by the gyro fault.
+	in.ref_tilt_valid = referenceTilt(now, in.ref_tilt);
 
 	// Reset switch on AUXn (FI_RST_AUX).
 	const int aux = _param_fi_rst_aux.get();
@@ -885,6 +927,7 @@ void FaultInjection::triggerText(uint16_t triggers, char *buf, size_t len)
 		{TRIGGER_RC_LOSS, "RC loss"},
 		{TRIGGER_BATTERY, "battery warning"},
 		{TRIGGER_STICKS, "pilot sticks"},
+		{TRIGGER_REF_TILT, "reference tilt"},
 	};
 
 	buf[0] = '\0';
@@ -958,7 +1001,7 @@ int FaultInjection::print_status()
 		}
 	}
 
-	if (_state.imu_instance != 255) {
+	if (fabsf(_state.gyro_bias[0]) > 0.f || fabsf(_state.gyro_bias[1]) > 0.f || fabsf(_state.gyro_bias[2]) > 0.f) {
 		PX4_INFO("imu %u: gyro bias [%.3f %.3f %.3f] rad/s", _state.imu_instance,
 			 (double)_state.gyro_bias[0], (double)_state.gyro_bias[1], (double)_state.gyro_bias[2]);
 	}
@@ -986,6 +1029,10 @@ int FaultInjection::print_status()
 	PX4_INFO("safety concept: %s, phase %s, %s, last triggers: %s", _param_fi_saf_en.get() ? "on" : "OFF",
 		 phase_names[math::min<uint8_t>(_state.safety_phase, 2)], _state.safety_locked ? "LOCKED until disarm" : "unlocked",
 		 triggers[0] ? triggers : "none");
+
+	if (_ref_ekf_instance >= 0) {
+		PX4_INFO("reference tilt from EKF2 instance %d (unfaulted IMU)", _ref_ekf_instance);
+	}
 
 	if (_schedule_rearm_count > 0) {
 		PX4_INFO("scheduling interval re-armed %" PRIu32 " times (last gap %.3f s)", _schedule_rearm_count,
@@ -1091,6 +1138,11 @@ int FaultInjection::checkConfiguration()
 	recommend(get("FI_SAF_ATT_ERR") > 0.f, "FI_SAF_ATT_ERR > 0 (attitude error watchdog)");
 	recommend(get("FI_SAF_RATE_ERR") > 0.f, "FI_SAF_RATE_ERR > 0 (rate error watchdog)");
 	recommend(get("FI_SAF_VEL_MAX") > 0.f, "FI_SAF_VEL_MAX > 0 (velocity watchdog, raw GPS)");
+	recommend(get("FI_SAF_REF_TILT") > 0.f && get("EKF2_MULTI_IMU") >= 2.f && get("SENS_IMU_MODE") < 0.5f,
+		  "reference tilt: FI_SAF_REF_TILT > 0, EKF2_MULTI_IMU >= 2, SENS_IMU_MODE = 0");
+	recommend(get("EKF2_MULTI_IMU") < 2.f
+		  || (get("EKF2_SEL_IMU_RAT") >= 100.f && get("EKF2_SEL_IMU_ANG") >= 100.f && get("EKF2_SEL_ERR_RED") >= 100.f),
+		  "EKF2_SEL_IMU_RAT/_ANG/_ERR_RED >= 100 (selector keeps the faulted EKF, test like Gazebo)");
 	recommend(get("FI_SAF_FS") > 0.5f, "FI_SAF_FS = 1 (PX4 failsafes clear faults)");
 	recommend(get("FI_SAF_BAT") > 0.5f, "FI_SAF_BAT = 1 (battery warning clears faults)");
 	recommend(get("FI_SAF_STICK") > 0.5f, "FI_SAF_STICK = 1 (pilot sticks clear faults)");

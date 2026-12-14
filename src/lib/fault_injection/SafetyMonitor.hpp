@@ -38,7 +38,7 @@
  * of "Ablauf beim Flugversuch"). Pure logic without uORB, so it can be unit tested:
  *
  *   3 Monitor:     reset switch, attitude watchdog (tilt, attitude error, rate error,
- *                  velocity from raw GPS) and PX4 itself (failsafe, RC loss, battery
+ *                  velocity from raw GPS, tilt of a reference EKF on an unfaulted IMU) and PX4 itself (failsafe, RC loss, battery
  *                  warning, pilot sticks in an autonomous mode).
  *   4 React:       any trigger while a fault is active -> clear all faults.
  *   5 Stabilize:   request a stabilizing mode, wait until estimator and controller are
@@ -72,6 +72,7 @@ enum Trigger : uint16_t {
 	TRIGGER_RC_LOSS      = 1u << 6,  ///< RC signal lost
 	TRIGGER_BATTERY      = 1u << 7,  ///< battery warning
 	TRIGGER_STICKS       = 1u << 8,  ///< pilot moved the sticks in an autonomous mode
+	TRIGGER_REF_TILT     = 1u << 9,  ///< tilt of the reference EKF (unfaulted IMU) above limit
 };
 
 /** Phases of the safety sequence (FaultInjectionState::SAFETY_PHASE_*). */
@@ -100,6 +101,7 @@ struct Limits {
 	float att_error{0.f};           ///< FI_SAF_ATT_ERR
 	float rate_error{0.f};          ///< FI_SAF_RATE_ERR
 	float velocity{0.f};            ///< FI_SAF_VEL_MAX [m/s]
+	float ref_tilt{0.f};            ///< FI_SAF_REF_TILT
 	float trigger_time{0.f};        ///< FI_SAF_TRIG_T: condition must hold this long
 
 	bool use_failsafe{true};        ///< FI_SAF_FS
@@ -137,6 +139,11 @@ struct Inputs {
 
 	bool velocity_valid{false};
 	float velocity{0.f};            ///< horizontal ground speed from raw GPS [m/s]
+
+	/// Tilt from an EKF2 instance that runs on an IMU without injected fault (multi-EKF).
+	/// Not falsified by a gyro fault; preferred by the tilt kill when valid.
+	bool ref_tilt_valid{false};
+	float ref_tilt{0.f};            ///< [rad]
 
 	bool reset_switch{false};       ///< reset switch position (high = pressed), edge detected here
 	bool px4_failsafe{false};
@@ -209,6 +216,7 @@ private:
 	HoldTimer _att_error_timer;
 	HoldTimer _rate_error_timer;
 	HoldTimer _velocity_timer;
+	HoldTimer _ref_tilt_timer;
 	HoldTimer _calm_timer;
 	HoldTimer _abort_tilt_timer;
 };

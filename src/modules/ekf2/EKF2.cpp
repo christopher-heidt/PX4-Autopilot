@@ -610,17 +610,50 @@ void EKF2::Run()
 		fault_injection_state_s fi_state;
 
 		if (_fault_injection_state_sub.copy(&fi_state)) {
-			const bool gyro_fault = (fi_state.imu_instance != 255);
+			// imu_instance 255 means "none" or "all IMUs", so check the bias itself
+			const bool gyro_fault = fi_state.enabled
+						&& (fabsf(fi_state.gyro_bias[0]) > 0.f || fabsf(fi_state.gyro_bias[1]) > 0.f
+						    || fabsf(fi_state.gyro_bias[2]) > 0.f);
 
-			if (_fi_gyro_fault_prev && !gyro_fault) {
+			if (gyro_fault && !_fi_gyro_fault_prev) {
+				// fault starts: remember whether it acts on our gyro and our bias estimate before it
+				_fi_own_gyro_faulted = (fi_state.imu_instance == 255);
+
+				if (!_fi_own_gyro_faulted) {
+					sensor_gyro_s gyro{};
+					uORB::Subscription gyro_sub{ORB_ID(sensor_gyro), fi_state.imu_instance};
+					_fi_own_gyro_faulted = gyro_sub.copy(&gyro) && (gyro.device_id == _device_id_gyro);
+				}
+
+				_fi_gyro_bias_before = _ekf.getGyroBias();
+			}
+
+			if (_fi_gyro_fault_prev && !gyro_fault && _fi_own_gyro_faulted) {
 				// FI_SAF_EKF_TILT [deg], 0 = off (fault_injection_safety_params.c)
 				float tilt_std_deg = 0.f;
 				const param_t handle = param_find("FI_SAF_EKF_TILT");
 
 				if (handle != PARAM_INVALID && param_get(handle, &tilt_std_deg) == PX4_OK && tilt_std_deg > 0.f) {
+					// The filter has partly learned the injected bias: without the fault this
+					// would act as an opposite bias. Go back to the estimate from before the fault.
+					_ekf.setGyroBias(_fi_gyro_bias_before);
+
+					// Multi-EKF: take the attitude of an instance on an unfaulted IMU if there is one.
+					matrix::Quatf q_ref;
+
+					if (faultInjectionReferenceAttitude(_fi_gyro_instance_prev, q_ref)) {
+						_ekf.resetAttitudeToReference(q_ref);
+						PX4_INFO("%d - gyro fault cleared, attitude reset to unfaulted EKF", _instance);
+					}
+
 					_ekf.inflateTiltVariance(math::radians(tilt_std_deg));
-					PX4_INFO("%d - gyro fault cleared, tilt uncertainty raised to %.0f deg", _instance, (double)tilt_std_deg);
+					PX4_INFO("%d - gyro fault cleared, gyro bias restored, tilt uncertainty %.0f deg", _instance,
+						 (double)tilt_std_deg);
 				}
+			}
+
+			if (gyro_fault) {
+				_fi_gyro_instance_prev = fi_state.imu_instance;
 			}
 
 			_fi_gyro_fault_prev = gyro_fault;
@@ -3138,3 +3171,35 @@ extern "C" __EXPORT int ekf2_main(int argc, char *argv[])
 
 	return ret;
 }
+
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+bool EKF2::faultInjectionReferenceAttitude(uint8_t faulted_gyro_instance, matrix::Quatf &q_ref)
+{
+	// 255 = fault on all IMUs: no clean reference
+	if (faulted_gyro_instance >= 4) {
+		return false;
+	}
+
+	sensor_gyro_s gyro{};
+	uORB::Subscription gyro_sub{ORB_ID(sensor_gyro), faulted_gyro_instance};
+
+	if (!gyro_sub.copy(&gyro) || gyro.device_id == 0 || gyro.device_id != _device_id_gyro) {
+		// this instance did not run on the faulted gyro
+		return false;
+	}
+
+	for (uint8_t i = 0; i < 4; i++) {
+		estimator_status_s status{};
+		vehicle_attitude_s att{};
+
+		if (_fi_estimator_status_subs[i].copy(&status) && status.gyro_device_id != 0
+		    && status.gyro_device_id != gyro.device_id && status.filter_fault_flags == 0
+		    && _fi_estimator_attitude_subs[i].copy(&att) && hrt_elapsed_time(&att.timestamp) < 100_ms) {
+			q_ref = matrix::Quatf{att.q};
+			return PX4_ISFINITE(q_ref(0));
+		}
+	}
+
+	return false;
+}
+#endif // CONFIG_MODULES_FAULT_INJECTION

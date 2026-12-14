@@ -54,6 +54,7 @@ Limits defaultLimits()
 	lim.att_error = 0.2618f;     // 15 deg
 	lim.rate_error = 1.0472f;    // 60 deg/s
 	lim.velocity = 3.f;
+	lim.ref_tilt = 0.2094f;      // 12 deg
 	lim.trigger_time = 0.3f;
 	lim.calm_att = 0.1745f;      // 10 deg
 	lim.calm_rate = 0.349f;      // 20 deg/s
@@ -150,6 +151,7 @@ TEST(SafetyMonitor, EachWatchdogCheckTriggers)
 		{[](Inputs & i) { i.att_error = 0.3f; }, TRIGGER_ATT_ERROR},
 		{[](Inputs & i) { i.rate_error = 1.2f; }, TRIGGER_RATE_ERROR},
 		{[](Inputs & i) { i.velocity = 4.f; }, TRIGGER_VELOCITY},
+		{[](Inputs & i) { i.ref_tilt_valid = true; i.ref_tilt = 0.25f; }, TRIGGER_REF_TILT},
 	};
 
 	for (const Case &c : cases) {
@@ -373,4 +375,30 @@ TEST(SafetyMonitor, AbortPlaceholdersOffByDefault)
 	Limits lim = defaultLimits();
 	lim.abort_estop = true;
 	EXPECT_EQ(m.update(in, lim, DT).abort, Abort::EmergencyStop);
+}
+
+TEST(SafetyMonitor, RefTiltIgnoredWhenInvalid)
+{
+	SafetyMonitor m;
+	Inputs in = flyingWithFault();
+	in.ref_tilt_valid = false;   // single IMU or fault on all IMUs
+	in.ref_tilt = 1.f;
+	EXPECT_FALSE(run(m, in, defaultLimits(), 50).clear_faults);
+}
+
+TEST(SafetyMonitor, AbortTiltPrefersReferenceTilt)
+{
+	// Estimate falsified (small), reference shows the real tilt: kill must use the reference.
+	SafetyMonitor m;
+	Inputs in = flyingWithFault();
+	in.tilt = 0.2f;
+	in.ref_tilt_valid = true;
+	in.ref_tilt = 1.2f;
+	EXPECT_EQ(run(m, in, defaultLimits(), 20).abort, Abort::Tilt);
+
+	// and the other way round: estimate large, reference small -> no kill
+	SafetyMonitor m2;
+	in.tilt = 1.2f;
+	in.ref_tilt = 0.2f;
+	EXPECT_EQ(run(m2, in, defaultLimits(), 50).abort, Abort::None);
 }

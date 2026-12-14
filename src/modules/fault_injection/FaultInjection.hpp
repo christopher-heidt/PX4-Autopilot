@@ -62,7 +62,9 @@
 #include <uORB/topics/battery_status.h>
 #include <uORB/topics/failsafe_flags.h>
 #include <uORB/topics/manual_control_setpoint.h>
+#include <uORB/topics/estimator_status.h>
 #include <uORB/topics/sensor_gps.h>
+#include <uORB/topics/sensor_gyro.h>
 #include <uORB/topics/vehicle_angular_velocity.h>
 #include <uORB/topics/vehicle_attitude.h>
 #include <uORB/topics/vehicle_attitude_setpoint.h>
@@ -183,6 +185,16 @@ private:
 	uORB::Subscription _failsafe_flags_sub{ORB_ID(failsafe_flags)};
 	uORB::SubscriptionMultiArray<battery_status_s, battery_status_s::MAX_INSTANCES> _battery_status_subs{ORB_ID::battery_status};
 
+	// Reference EKF for the gyro fault: an EKF2 instance (multi-EKF) on an IMU without fault.
+	static constexpr uint8_t MAX_REF_EKF = 4;
+	uORB::SubscriptionMultiArray<vehicle_attitude_s, MAX_REF_EKF> _estimator_attitude_subs{ORB_ID::estimator_attitude};
+	uORB::SubscriptionMultiArray<estimator_status_s, MAX_REF_EKF> _estimator_status_subs{ORB_ID::estimator_status};
+	uORB::SubscriptionMultiArray<sensor_gyro_s, MAX_REF_EKF> _sensor_gyro_subs{ORB_ID::sensor_gyro};
+	int8_t _ref_ekf_instance{-1};   ///< used reference instance, -1 = none (for status)
+
+	/** Tilt of an EKF instance whose gyro has no injected fault. @return false if none. */
+	bool referenceTilt(hrt_abstime now, float &tilt);
+
 	uORB::Publication<vehicle_command_s> _vehicle_command_pub{ORB_ID(vehicle_command)};
 
 	vehicle_attitude_s _vehicle_attitude{};
@@ -236,6 +248,7 @@ private:
 		(ParamFloat<px4::params::FI_SAF_ATT_ERR>) _param_fi_saf_att_err,
 		(ParamFloat<px4::params::FI_SAF_RATE_ERR>) _param_fi_saf_rate_err,
 		(ParamFloat<px4::params::FI_SAF_VEL_MAX>) _param_fi_saf_vel_max,
+		(ParamFloat<px4::params::FI_SAF_REF_TILT>) _param_fi_saf_ref_tilt,
 		(ParamFloat<px4::params::FI_SAF_TRIG_T>) _param_fi_saf_trig_t,
 		(ParamBool<px4::params::FI_SAF_FS>) _param_fi_saf_fs,
 		(ParamBool<px4::params::FI_SAF_BAT>) _param_fi_saf_bat,

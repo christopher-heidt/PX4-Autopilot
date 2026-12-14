@@ -22,7 +22,7 @@ führt dessen Ausgabe aus.
 |---|---|
 | 1 Vorbereiten | `params/sicherheitskonzept.params` in QGC laden, dann in der MAVLink-Konsole `fault_injection check` (prüft Regeln wie „Wächter-Winkel < Kill-Winkel“, RC-Override in Offboard, keine Rückkehr bei RC-Verlust) |
 | 2 Fehler starten | unverändert: Wertgrenzen und `FI_DUR_MAX`. Neu: nach einem Auslöser werden neue Fehler abgelehnt (`RESULT_REJECTED_LOCKED`) |
-| 3 Überwachen | **Reset-Knopf** (`FI_RST_AUX`, steigende Flanke). **Lage-Wächter**: Neigung `FI_SAF_TILT`, Lagefehler Soll/Ist (nur Roll/Nick) `FI_SAF_ATT_ERR`, Ratenfehler `FI_SAF_RATE_ERR`, Geschwindigkeit aus rohem GPS `FI_SAF_VEL_MAX`, jeweils länger als `FI_SAF_TRIG_T`. **PX4**: Failsafe oder Failure Detector, RC-Verlust (`FI_SAF_FS`), Batteriewarnung (`FI_SAF_BAT`), Sticks in Offboard/Auto (`FI_SAF_STICK`) |
+| 3 Überwachen | **Reset-Knopf** (`FI_RST_AUX`, steigende Flanke). **Lage-Wächter**: Neigung `FI_SAF_TILT`, Lagefehler Soll/Ist (nur Roll/Nick) `FI_SAF_ATT_ERR`, Ratenfehler `FI_SAF_RATE_ERR`, Geschwindigkeit aus rohem GPS `FI_SAF_VEL_MAX`, Neigung aus dem Referenz-EKF (zweite IMU) `FI_SAF_REF_TILT`, jeweils länger als `FI_SAF_TRIG_T`. **PX4**: Failsafe oder Failure Detector, RC-Verlust (`FI_SAF_FS`), Batteriewarnung (`FI_SAF_BAT`), Sticks in Offboard/Auto (`FI_SAF_STICK`) |
 | 4 Reagieren | Jeder Auslöser, während ein Fehler aktiv ist, löscht alle Fehler. Grund steht in der QGC-Meldung und in `fault_injection_state.safety_triggers` |
 | 5 Stabilisieren | Moduswechsel nach `FI_SAF_MODE` (Stabilized, ohne RC automatisch Hold). Warten bis ruhig: Lagefehler < `FI_SAF_CALM_ATT` und Drehrate < `FI_SAF_CALM_RATE` für `FI_SAF_CALM_T`, dann Meldung „pilot has control“. Sperre bis Disarm (`FI_SAF_LOCK`) |
 | Abbrechen | **Lage zu schräg**: Force-Disarm bei geschätzter Neigung > `FI_ABT_TILT` für `FI_ABT_TILT_T`, im Flug, unabhängig von `FI_SAF_EN`. **RC-Verlust**: PX4 landet (`NAV_RCL_ACT = 3`), das Modul löscht dabei die Fehler. **Notaus** (`FI_ABT_ESTOP`) und **Geofence-Kill** (`FI_ABT_GF`): nur Platzhalter, Teamentscheidung offen. Eingänge `readEmergencyStop()` und `readGeofenceBreach()` liefern immer `false` |
@@ -43,23 +43,41 @@ nicht jeden neuen Fehler sofort.
   aufintegrierte Lagefehler bleibt in der EKF2-Schätzung. Die Lageregelung folgt der
   falschen Schätzung, die Drohne kann nach dem Löschen trotzdem abstürzen. Das betrifft
   nur Sensorfehler (IMU, ähnlich GPS), nicht Motor- oder Batteriefehler.
+  Dazu kommt: Der EKF hat einen Teil des eingespielten Bias als Gyro-Bias-Schätzung
+  gelernt. Nach dem Löschen wirkt das wie ein Bias in die Gegenrichtung.
   Gegenmaßnahmen:
   1. Wertgrenze `FI_GYR_BIAS_MAX` klein halten (wichtigste Sicherung).
-  2. Früh auslösen: `FI_SAF_VEL_MAX = 1.0` für Schwebeversuche.
-  3. `FI_SAF_EKF_TILT` (EKF2): Beim Ende eines Gyro-Fehlers wird die Neigungs-Unsicherheit
-     im EKF2 angehoben, damit er die Lage schnell aus der Beschleunigung neu bestimmt.
+  2. **Referenz-EKF (zweite IMU)**: Mit `EKF2_MULTI_IMU = 2` und `SENS_IMU_MODE = 0` läuft
+     ein EKF2 pro IMU. Der Fehler wirkt nur auf eine IMU, der EKF auf der anderen zeigt die
+     echte Lage (SIH: ±2° zur wahren Lage). `FI_SAF_REF_TILT` löst darauf aus, der Kill
+     `FI_ABT_TILT` nutzt diese Neigung ebenfalls. Die Selector-Parameter `EKF2_SEL_*` werden
+     hochgesetzt, damit PX4 nicht selbst auf den sauberen EKF umschaltet (sonst wirkt der
+     Fehler anders als in Gazebo).
+  3. **EKF2-Reparatur beim Löschen** (`FI_SAF_EKF_TILT`, nur der EKF auf der fehlerhaften
+     IMU): Gyro-Bias-Schätzung auf den Wert vor dem Fehler, Lage vom Referenz-EKF übernehmen
+     (falls vorhanden), Neigungs-Unsicherheit anheben.
+  4. Früh auslösen: `FI_SAF_VEL_MAX = 1.0` für Schwebeversuche (greift auch ohne zweite IMU).
 
-  SIH-Test, Gyro-Bias 0,08 rad/s um x, je 2 Läufe, maximale wahre Neigung:
+  SIH-Tests, Gyro-Bias um x, `-d 10`, maximale wahre Neigung:
 
-  | `FI_SAF_VEL_MAX` | `FI_SAF_EKF_TILT` | Löschen nach | max. Neigung | Ergebnis |
+  | Aufbau | Bias | Auslöser nach | max. Neigung | Ergebnis |
   |---|---|---|---|---|
-  | 1,0 | 20 | 2,3–2,6 s | 35–36° | stabil |
-  | 1,0 | 0 | 2,3–2,5 s | 59–61° | gefangen, ein Lauf nach 15 s noch 23° schief |
-  | 3,0 | 20 | 4,0–4,1 s | 92–97° | Absturz |
-  | 3,0 | 0 | 4,2–4,3 s | 68–71° | nicht abgestürzt, aber nach 15 s noch 27–63° schief |
+  | 1 IMU, `VEL_MAX` 3, ohne EKF-Reparatur | 0,08 | 4,2 s | 68–71° | bleibt schief / Absturz |
+  | 1 IMU, `VEL_MAX` 1, ohne EKF-Reparatur | 0,08 | 2,4 s | 59–61° | knapp gefangen |
+  | 1 IMU, `VEL_MAX` 1, EKF-Neigungs-Unsicherheit | 0,08 | 2,4 s | 35–36° | stabil |
+  | 2 IMUs, `REF_TILT` 12, volle Reparatur | 0,08 | 2,0–2,5 s | 14–23° | stabil |
+  | 2 IMUs, `REF_TILT` 8, volle Reparatur | 0,08 | 1,2–2,2 s | 8–23° | stabil |
+  | 2 IMUs, `REF_TILT` 12, volle Reparatur | 0,025 | 8,7 s | 18° (Bremsen in Hold) | stabil |
+  | 2 IMUs, `REF_TILT` 12, **ohne** Reparatur | 0,025 | 9,8 s | 55° | fast Absturz |
+  | Fehler auf allen IMUs, `VEL_MAX` 1 | 0,08 | 2,4–2,5 s | 22–31° | stabil |
 
-  Ab etwa 4 s ist der Fehler zu groß, dann hilft keine Maßnahme nach dem Löschen. Der
-  Auslöser muss also früh kommen.
+  Hinweis: Die SIH-Drohne reagiert empfindlicher als das Gazebo-x500-Modell. Bei 0,025
+  erreicht sie nach etwa 8 s echte 12–16° Neigung, der Referenz-Wächter löst dann zu Recht
+  aus. In Gazebo (v4) war 0,025 deutlich stabil.
+
+- **Mehrere IMUs und Multi-EKF**: Der Fehler muss auf die IMU gegeben werden, die der
+  Haupt-EKF nutzt (`ekf2 status`, Stern-Markierung), sonst hat er keine Wirkung. Bei einem
+  Fehler auf allen IMUs gibt es keinen Referenz-EKF, dann gelten nur die übrigen Wächter.
 
 ## Test
 
@@ -70,7 +88,9 @@ cd src/lib/fault_injection
 g++ -std=c++17 -I. SafetyMonitor.cpp SafetyMonitorTest.cpp -lgtest -lgtest_main -pthread -o /tmp/smtest && /tmp/smtest
 ```
 
-SITL ohne Gazebo (SIH-Quadrocopter):
+SITL ohne Gazebo (SIH-Quadrocopter). Für den Referenz-EKF eine zweite simulierte IMU
+einschalten (Neustart nötig): `SIH_IMU2 1`, `CAL_ACC1_ID 1311244`, `CAL_GYRO1_ID 1311244`
+und die Multi-EKF-Parameter aus `params/sicherheitskonzept.params`.
 
 ```
 make px4_sitl sihsim_quadx
@@ -82,5 +102,6 @@ fault_injection status
 ```
 
 Geprüft am 14.12.2026 in SIH: Auslöser Neigung und Geschwindigkeit, Löschen, Moduswechsel
-(ohne RC Hold), Ruhe-Erkennung, Sperre bis Disarm, Kill bei Neigung, kein Fehlalarm bei
-0,025 rad/s für 10 s.
+(ohne RC Hold), Ruhe-Erkennung, Sperre bis Disarm, Kill bei Neigung. Mit einer IMU kein
+Fehlalarm bei 0,025 rad/s für 10 s. Referenz-EKF mit zweiter SIH-IMU, EKF2-Reparatur und
+Fehler auf allen IMUs: siehe Tabelle oben.

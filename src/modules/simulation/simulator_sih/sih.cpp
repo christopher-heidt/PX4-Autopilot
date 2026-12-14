@@ -61,12 +61,27 @@ Sih::~Sih()
 {
 	perf_free(_loop_perf);
 	perf_free(_loop_interval_perf);
+	delete _px4_accel2;
+	delete _px4_gyro2;
 }
 
 void Sih::run()
 {
 	_px4_accel.set_temperature(T1_C);
 	_px4_gyro.set_temperature(T1_C);
+
+	int32_t imu2 = 0;
+	const param_t imu2_handle = param_find("SIH_IMU2");
+
+	if (imu2_handle != PARAM_INVALID && param_get(imu2_handle, &imu2) == PX4_OK && imu2 == 1) {
+		_px4_accel2 = new PX4Accelerometer(1311244);
+		_px4_gyro2 = new PX4Gyroscope(1311244);
+
+		if (_px4_accel2 && _px4_gyro2) {
+			_px4_accel2->set_temperature(T1_C);
+			_px4_gyro2->set_temperature(T1_C);
+		}
+	}
 
 	init_variables();
 	parameters_updated();
@@ -638,6 +653,17 @@ void Sih::reconstruct_sensors_signals(const hrt_abstime &time_now_us)
 	// update IMU every iteration
 	_px4_accel.update(time_now_us, accel(0), accel(1), accel(2));
 	_px4_gyro.update(time_now_us, gyro(0), gyro(1), gyro(2));
+
+	if (_px4_accel2 && _px4_gyro2) {
+		// second IMU: same truth, independent noise with the same level
+		const bool flying = _T_B.longerThan(FLT_EPSILON);
+		const Vector3f accel_noise2 = flying ? noiseGauss3f(0.5f, 1.7f, 1.4f) : noiseGauss3f(0.1f, 0.1f, 0.1f);
+		const Vector3f gyro_noise2 = flying ? noiseGauss3f(0.14f, 0.07f, 0.03f) : noiseGauss3f(0.01f, 0.01f, 0.01f);
+		const Vector3f accel2 = specific_force_B + accel_noise2;
+		const Vector3f gyro2 = _w_B + earth_spin_rate_B + gyro_noise2;
+		_px4_accel2->update(time_now_us, accel2(0), accel2(1), accel2(2));
+		_px4_gyro2->update(time_now_us, gyro2(0), gyro2(1), gyro2(2));
+	}
 }
 
 void Sih::send_airspeed(const hrt_abstime &time_now_us)

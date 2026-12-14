@@ -138,6 +138,24 @@ PARAM_DEFINE_FLOAT(FI_SAF_RATE_ERR, 60.f);
 PARAM_DEFINE_FLOAT(FI_SAF_VEL_MAX, 3.f);
 
 /**
+ * Attitude watchdog: maximum tilt of the reference EKF.
+ *
+ * Needs multi-EKF (EKF2_MULTI_IMU >= 2, SENS_IMU_MODE = 0) and a gyro fault on a single
+ * IMU. The tilt is taken from an EKF2 instance running on another IMU, so it is not
+ * falsified by the injected gyro bias. Without such an instance the check is skipped.
+ * The tilt kill (FI_ABT_TILT) also uses this tilt when available.
+ * 0 disables the check.
+ *
+ * @unit deg
+ * @min 0
+ * @max 90
+ * @decimal 0
+ * @increment 1
+ * @group Fault Injection Safety
+ */
+PARAM_DEFINE_FLOAT(FI_SAF_REF_TILT, 12.f);
+
+/**
  * Attitude watchdog: trigger time.
  *
  * Tilt, attitude error, rate error and velocity must exceed their limit for at

@@ -214,6 +214,7 @@ public:
 	void get_ekf_ctrl_limits(float *vxy_max, float *vz_max, float *hagl_min, float *hagl_max_z, float *hagl_max_xy) const;
 
 	void resetGyroBias();
+	void setGyroBias(const Vector3f &bias) { _state.gyro_bias = bias; resetGyroBiasCov(); } // fault injection
 	void resetGyroBiasCov();
 
 	void resetAccelBias();
@@ -428,6 +429,20 @@ public:
 		const float tilt_var = tilt_std * tilt_std;
 		const float yaw_var = P(State::quat_nominal.idx + 2, State::quat_nominal.idx + 2);
 		resetQuatCov(Vector3f(tilt_var, tilt_var, yaw_var));
+	}
+
+	/**
+	 * Fault injection: set the attitude to a reference (e.g. another EKF instance on an
+	 * unfaulted IMU). q_ref is compared with the output predictor (current time); the
+	 * difference is applied to the delayed state and the output buffer.
+	 */
+	void resetAttitudeToReference(const Quatf &q_ref)
+	{
+		const Quatf delta = (q_ref * getQuaternion().inversed()).normalized();
+		const Quatf quat_before_reset = _state.quat_nominal;
+		_state.quat_nominal = (delta * quat_before_reset).normalized();
+		_R_to_earth = Dcmf(_state.quat_nominal);
+		propagateQuatReset(quat_before_reset);
 	}
 
 	void resetHeadingToExternalObservation(float heading, float heading_accuracy)

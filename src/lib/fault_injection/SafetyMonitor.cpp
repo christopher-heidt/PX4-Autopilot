@@ -49,6 +49,7 @@ void SafetyMonitor::reset()
 	_att_error_timer.reset();
 	_rate_error_timer.reset();
 	_velocity_timer.reset();
+	_ref_tilt_timer.reset();
 	_calm_timer.reset();
 	_abort_tilt_timer.reset();
 }
@@ -86,6 +87,11 @@ uint16_t SafetyMonitor::evaluateTriggers(const Inputs &in, const Limits &lim, fl
 		triggers |= TRIGGER_VELOCITY;
 	}
 
+	if (_ref_tilt_timer.update(in.ref_tilt_valid && lim.ref_tilt > 0.f && in.ref_tilt > lim.ref_tilt,
+				   dt, lim.trigger_time)) {
+		triggers |= TRIGGER_REF_TILT;
+	}
+
 	// PX4 itself.
 	if (lim.use_failsafe && in.px4_failsafe) { triggers |= TRIGGER_PX4_FAILSAFE; }
 
@@ -112,7 +118,11 @@ Abort SafetyMonitor::evaluateAbort(const Inputs &in, const Limits &lim, float dt
 		return Abort::Geofence;
 	}
 
-	if (_abort_tilt_timer.update(flying && in.attitude_valid && lim.abort_tilt > 0.f && in.tilt > lim.abort_tilt,
+	// Prefer the reference tilt (unfaulted IMU) when available, else the estimated tilt.
+	const bool tilt_valid = in.ref_tilt_valid || in.attitude_valid;
+	const float tilt = in.ref_tilt_valid ? in.ref_tilt : in.tilt;
+
+	if (_abort_tilt_timer.update(flying && tilt_valid && lim.abort_tilt > 0.f && tilt > lim.abort_tilt,
 				     dt, lim.abort_tilt_time)) {
 		return Abort::Tilt;
 	}

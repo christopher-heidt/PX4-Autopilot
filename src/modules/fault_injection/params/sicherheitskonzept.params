@@ -67,6 +67,21 @@
 # ~2,4 s und Drohne gefangen, mit 3,0 erst nach ~4 s und Absturz/Wegdriften.
 # Fuer Versuche mit Flugbewegung knapp ueber die geplante Geschwindigkeit setzen.
 1	1	FI_SAF_VEL_MAX	1.0	9
+# [deg] Neigung aus dem Referenz-EKF (EKF auf einer IMU ohne Fehler, nicht verfaelscht).
+# SIH-Test Gyro-Bias 0,08: mit 8 Ausloeser nach 1,2-2,2 s, max. 8-23 deg, stabil.
+# Normales Schweben 2-5 deg; bei Wind auf 10-12 erhoehen.
+1	1	FI_SAF_REF_TILT	8.0	9
+# Multi-EKF: ein EKF2 pro IMU, Voraussetzung fuer FI_SAF_REF_TILT
+# (Board braucht mindestens 2 IMUs; Fehler auf die IMU des Haupt-EKF geben, i. d. R. IMU 0)
+1	1	EKF2_MULTI_IMU	2	6
+1	1	SENS_IMU_MODE	0	6
+# Selector soll nicht auf den sauberen EKF umschalten, sonst wirkt der Fehler
+# anders als in Gazebo (eine IMU). Umschalten bei EKF-Fehlerzustand bleibt aktiv.
+# Achtung: damit faengt PX4 einen ECHTEN IMU-Defekt im Versuch nicht mehr automatisch ab,
+# nur noch der Referenz-Waechter. Nach den Versuchen wieder auf Standard (7 / 15 / 0.2).
+1	1	EKF2_SEL_IMU_RAT	1000.0	9
+1	1	EKF2_SEL_IMU_ANG	1000.0	9
+1	1	EKF2_SEL_ERR_RED	1000.0	9
 # [s] Mindestdauer ueber der Grenze
 1	1	FI_SAF_TRIG_T	0.3	9
 #
