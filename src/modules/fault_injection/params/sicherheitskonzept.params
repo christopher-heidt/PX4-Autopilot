@@ -1,0 +1,125 @@
+# Sicherheitskonzept fuer Flugversuche mit Fehlerinjektion
+# Parameterdatei: alle Grenzen und Einstellungen an einer Stelle.
+#
+# Laden: QGroundControl > Vehicle Setup > Parameters > Tools > Load from file
+#        (Zeilen mit # werden ignoriert). Danach in der MAVLink-Konsole
+#        'fault_injection check' ausfuehren.
+# Format: Vehicle-Id  Component-Id  Name  Wert  Typ (9 = float, 6 = int32)
+#
+# Werte mit 'TODO' sind noch offen und muessen ergaenzt werden, bevor der
+# jeweilige Fehler im Flug verwendet wird.
+#
+# --------------------------------------------------------------------------
+# Block 1/2: Fehlerinjektion freigeben, Wertgrenzen und Zeitlimit
+# --------------------------------------------------------------------------
+# Hauptschalter Fehlerinjektion
+1	1	SYS_FAILURE_EN	1	6
+# max. Fehlerdauer [s]; schuetzt beim Gieren, nicht beim Rollen/Nicken (v4)
+1	1	FI_DUR_MAX	10.0	9
+# alle Fehler beim Disarm loeschen
+1	1	FI_DISARM_CLR	1	6
+# keine Fehler am Boden
+1	1	FI_ALLOW_DISARM	0	6
+#
+# IMU: Gyro-Bias je Achse. Simulation v4: x stabil bis 0.06, y bis 0.05,
+# z bis 0.08 rad/s (30 s). 0.025 = Faktor 2 bis 2.4 Abstand. Im Realflug
+# mit 0.01 rad/s beginnen und schrittweise erhoehen.
+# [rad/s]
+1	1	FI_GYR_BIAS_MAX	0.025	9
+#
+# Batterie: Leckwiderstand. Simulation v3: 2/5/20 Ohm ohne Einfluss auf den Flug.
+# [Ohm], kleiner = groesseres Leck
+1	1	FI_BAT_RLK_MIN	2.0	9
+#
+# Motor: TODO Grenzen aus der Simulation noch offen.
+# Bis dahin gelten die Standardwerte des Moduls (FI_MOT_EFF_MIN 0.5,
+# FI_MOT_TAU_MAX 0.5 s, FI_MOT_DT_MAX 0.25 s) und Motorfehler sollten im Flug
+# nicht verwendet bzw. nicht einkompiliert werden (CONFIG_FAULT_INJECTION_MOTOR_*).
+# 1	1	FI_MOT_EFF_MIN	TODO	9
+# 1	1	FI_MOT_TAU_NOM	TODO	9	(gemessene Zeitkonstante des echten Motors)
+# 1	1	FI_MOT_TAU_MAX	TODO	9
+# 1	1	FI_MOT_DT_MAX	TODO	9
+#
+# GPS: TODO Grenze aus der Simulation noch offen.
+# Bis dahin gilt der Standardwert FI_GPS_SPF_VMAX 5 m/s, und GPS-Fehler sollten
+# im Flug nicht einkompiliert werden (CONFIG_FAULT_INJECTION_GPS, Standard aus).
+# 1	1	FI_GPS_SPF_VMAX	TODO	9
+#
+# --------------------------------------------------------------------------
+# Block 3: Ueberwachen
+# --------------------------------------------------------------------------
+# Sicherheitskonzept an (fuer Absturz-Simulationsreihen 0)
+1	1	FI_SAF_EN	1	6
+#
+# Reset-Knopf: TODO Kanal festlegen, sobald die Fernsteuerung belegt ist
+# (RC_MAP_AUXn auf den Schalter, dann FI_RST_AUX = n).
+# 0 = aus, 1..6 = AUX1..AUX6
+1	1	FI_RST_AUX	0	6
+#
+# Lage-Waechter (Grenzen aus der v3-Auswertung, Geschwindigkeit aus rohem GPS)
+# [deg]
+1	1	FI_SAF_TILT	30.0	9
+# [deg]
+1	1	FI_SAF_ATT_ERR	15.0	9
+# [deg/s]
+1	1	FI_SAF_RATE_ERR	60.0	9
+# [m/s], deutlich ueber der geplanten Versuchsgeschwindigkeit
+1	1	FI_SAF_VEL_MAX	3.0	9
+# [s] Mindestdauer ueber der Grenze
+1	1	FI_SAF_TRIG_T	0.3	9
+#
+# PX4-Fehler und Failsafes
+# PX4-Failsafe, Failure Detector, RC-Verlust
+1	1	FI_SAF_FS	1	6
+# Batteriewarnung
+1	1	FI_SAF_BAT	1	6
+# Sticks bewegt in Offboard/Auto
+1	1	FI_SAF_STICK	1	6
+# Stick-Uebernahme auch in Offboard (Bit 0 Auto, Bit 1 Offboard)
+1	1	COM_RC_OVERRIDE	3	6
+# Landen bei kritischer Batterie (keine Rueckkehr im Konzept)
+1	1	COM_LOW_BAT_ACT	2	6
+# Hardware-Check Motorausfall: nur Warnung
+1	1	COM_ACT_FAIL_ACT	0	6
+# Hardware-Check Propeller-Unwucht: nur Warnung
+1	1	COM_IMB_PROP_ACT	0	6
+#
+# --------------------------------------------------------------------------
+# Block 4/5: Reagieren und Stabilisieren
+# --------------------------------------------------------------------------
+# 0 = Modus behalten, 1 = Stabilized (ohne RC: Hold), 2 = Hold
+1	1	FI_SAF_MODE	1	6
+# [deg] ruhig, wenn Lagefehler (Soll/Ist) darunter
+1	1	FI_SAF_CALM_ATT	10.0	9
+# [deg/s] und Drehrate darunter
+1	1	FI_SAF_CALM_RATE	20.0	9
+# [s] fuer diese Dauer
+1	1	FI_SAF_CALM_T	2.0	9
+# keine neuen Fehler bis Disarm
+1	1	FI_SAF_LOCK	1	6
+#
+# --------------------------------------------------------------------------
+# Abbrechen
+# --------------------------------------------------------------------------
+# Lage zu schraeg: Kill (Force-Disarm durch das Modul, unabhaengig von FI_SAF_EN)
+# [deg], 0 = aus
+1	1	FI_ABT_TILT	60.0	9
+# [s]
+1	1	FI_ABT_TILT_T	0.3	9
+#
+# RC-Verlust: Abbruch durch PX4 (Landen), das Modul loescht dabei die Fehler
+# 3 = Land
+1	1	NAV_RCL_ACT	3	6
+# [s]
+1	1	COM_RC_LOSS_T	1.0	9
+# Failsafe auch in Offboard
+1	1	COM_RCL_EXCEPT	0	6
+#
+# Notaus und Geofence-Kill: Platzhalter, Teamentscheidung offen. Nicht aktiv.
+# Spaeter z. B.: FD_EXT_ATS_EN 1, CBRK_FLIGHTTERM 0, GF_ACTION 4, GF_MAX_HOR_DIST
+# mit Puffer, GF_SOURCE 1 (mit Hook auf sensor_gps).
+# Platzhalter Notaus
+1	1	FI_ABT_ESTOP	0	6
+# Platzhalter Geofence-Kill
+1	1	FI_ABT_GF	0	6
+#
