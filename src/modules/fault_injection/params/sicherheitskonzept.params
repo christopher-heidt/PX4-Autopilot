@@ -63,8 +63,10 @@
 1	1	FI_SAF_ATT_ERR	15.0	9
 # [deg/s]
 1	1	FI_SAF_RATE_ERR	60.0	9
-# [m/s], deutlich ueber der geplanten Versuchsgeschwindigkeit
-1	1	FI_SAF_VEL_MAX	3.0	9
+# [m/s] fuer Schwebeversuche. SIH-Test (Gyro-Bias 0,08): mit 1,0 Ausloeser nach
+# ~2,4 s und Drohne gefangen, mit 3,0 erst nach ~4 s und Absturz/Wegdriften.
+# Fuer Versuche mit Flugbewegung knapp ueber die geplante Geschwindigkeit setzen.
+1	1	FI_SAF_VEL_MAX	1.0	9
 # [s] Mindestdauer ueber der Grenze
 1	1	FI_SAF_TRIG_T	0.3	9
 #
@@ -97,6 +99,9 @@
 1	1	FI_SAF_CALM_T	2.0	9
 # keine neuen Fehler bis Disarm
 1	1	FI_SAF_LOCK	1	6
+# [deg] EKF2: Neigungs-Unsicherheit nach Ende eines Gyro-Fehlers anheben,
+# damit der aufintegrierte Lagefehler schnell korrigiert wird. 0 = aus
+1	1	FI_SAF_EKF_TILT	20.0	9
 #
 # --------------------------------------------------------------------------
 # Abbrechen

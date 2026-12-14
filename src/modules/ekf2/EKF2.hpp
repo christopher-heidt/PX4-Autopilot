@@ -79,6 +79,9 @@
 #include <uORB/topics/sensor_selection.h>
 #include <uORB/topics/vehicle_attitude.h>
 #include <uORB/topics/vehicle_command.h>
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+#include <uORB/topics/fault_injection_state.h>
+#endif // CONFIG_MODULES_FAULT_INJECTION
 #include <uORB/topics/vehicle_command_ack.h>
 #include <uORB/topics/vehicle_global_position.h>
 #include <uORB/topics/vehicle_imu.h>
@@ -427,6 +430,11 @@ private:
 	uORB::PublicationMulti<estimator_innovations_s>      _estimator_innovation_variances_pub{ORB_ID(estimator_innovation_variances)};
 	uORB::PublicationMulti<estimator_innovations_s>      _estimator_innovations_pub{ORB_ID(estimator_innovations)};
 	uORB::PublicationMulti<estimator_sensor_bias_s>      _estimator_sensor_bias_pub{ORB_ID(estimator_sensor_bias)};
+
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+	uORB::Subscription _fault_injection_state_sub {ORB_ID(fault_injection_state)};
+	bool _fi_gyro_fault_prev{false};
+#endif // CONFIG_MODULES_FAULT_INJECTION
 	uORB::PublicationMulti<estimator_states_s>           _estimator_states_pub{ORB_ID(estimator_states)};
 	uORB::PublicationMulti<estimator_status_flags_s>     _estimator_status_flags_pub{ORB_ID(estimator_status_flags)};
 	uORB::PublicationMulti<estimator_status_s>           _estimator_status_pub{ORB_ID(estimator_status)};

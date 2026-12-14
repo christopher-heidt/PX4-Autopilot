@@ -419,6 +419,17 @@ public:
 	bool resetGlobalPosToExternalObservation(double latitude, double longitude, float altitude, float eph, float epv,
 			uint64_t timestamp_observation);
 
+	/**
+	 * Raise the roll/pitch uncertainty (yaw unchanged), e.g. after an injected gyro bias was cleared,
+	 * so that the filter re-levels quickly through velocity and position fusion.
+	 */
+	void inflateTiltVariance(float tilt_std)
+	{
+		const float tilt_var = tilt_std * tilt_std;
+		const float yaw_var = P(State::quat_nominal.idx + 2, State::quat_nominal.idx + 2);
+		resetQuatCov(Vector3f(tilt_var, tilt_var, yaw_var));
+	}
+
 	void resetHeadingToExternalObservation(float heading, float heading_accuracy)
 	{
 		if (_control_status.flags.yaw_align) {

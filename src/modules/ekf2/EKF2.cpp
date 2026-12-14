@@ -601,6 +601,34 @@ void EKF2::Run()
 		}
 	}
 
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+
+	// Fault injection: when an injected gyro bias is cleared, the attitude error it has integrated
+	// stays in the estimate. Raise the tilt uncertainty so that velocity/position fusion re-levels
+	// the filter quickly instead of over tens of seconds.
+	if (_fault_injection_state_sub.updated()) {
+		fault_injection_state_s fi_state;
+
+		if (_fault_injection_state_sub.copy(&fi_state)) {
+			const bool gyro_fault = (fi_state.imu_instance != 255);
+
+			if (_fi_gyro_fault_prev && !gyro_fault) {
+				// FI_SAF_EKF_TILT [deg], 0 = off (fault_injection_safety_params.c)
+				float tilt_std_deg = 0.f;
+				const param_t handle = param_find("FI_SAF_EKF_TILT");
+
+				if (handle != PARAM_INVALID && param_get(handle, &tilt_std_deg) == PX4_OK && tilt_std_deg > 0.f) {
+					_ekf.inflateTiltVariance(math::radians(tilt_std_deg));
+					PX4_INFO("%d - gyro fault cleared, tilt uncertainty raised to %.0f deg", _instance, (double)tilt_std_deg);
+				}
+			}
+
+			_fi_gyro_fault_prev = gyro_fault;
+		}
+	}
+
+#endif // CONFIG_MODULES_FAULT_INJECTION
+
 	bool imu_updated = false;
 	imuSample imu_sample_new {};
 

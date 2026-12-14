@@ -40,9 +40,26 @@ nicht jeden neuen Fehler sofort.
   IMU-Fehler verfälscht sie (Simulation: bis 16° zu wenig). Beim IMU-Fehler bleibt die
   Wertgrenze `FI_GYR_BIAS_MAX` die wichtigste Sicherung.
 - **Löschen eines Gyro-Bias heilt die Lageschätzung nicht sofort**: Der bis dahin
-  aufintegrierte Lagefehler bleibt, bis der EKF ihn über Beschleunigung und GPS
-  korrigiert hat. Im SIH-Test mit 0,08 rad/s wurde der Fehler nach 4,6 s gelöscht, die
-  Drohne ist danach trotzdem abgestürzt. Deshalb: früh auslösen, Wertgrenze klein halten.
+  aufintegrierte Lagefehler bleibt in der EKF2-Schätzung. Die Lageregelung folgt der
+  falschen Schätzung, die Drohne kann nach dem Löschen trotzdem abstürzen. Das betrifft
+  nur Sensorfehler (IMU, ähnlich GPS), nicht Motor- oder Batteriefehler.
+  Gegenmaßnahmen:
+  1. Wertgrenze `FI_GYR_BIAS_MAX` klein halten (wichtigste Sicherung).
+  2. Früh auslösen: `FI_SAF_VEL_MAX = 1.0` für Schwebeversuche.
+  3. `FI_SAF_EKF_TILT` (EKF2): Beim Ende eines Gyro-Fehlers wird die Neigungs-Unsicherheit
+     im EKF2 angehoben, damit er die Lage schnell aus der Beschleunigung neu bestimmt.
+
+  SIH-Test, Gyro-Bias 0,08 rad/s um x, je 2 Läufe, maximale wahre Neigung:
+
+  | `FI_SAF_VEL_MAX` | `FI_SAF_EKF_TILT` | Löschen nach | max. Neigung | Ergebnis |
+  |---|---|---|---|---|
+  | 1,0 | 20 | 2,3–2,6 s | 35–36° | stabil |
+  | 1,0 | 0 | 2,3–2,5 s | 59–61° | gefangen, ein Lauf nach 15 s noch 23° schief |
+  | 3,0 | 20 | 4,0–4,1 s | 92–97° | Absturz |
+  | 3,0 | 0 | 4,2–4,3 s | 68–71° | nicht abgestürzt, aber nach 15 s noch 27–63° schief |
+
+  Ab etwa 4 s ist der Fehler zu groß, dann hilft keine Maßnahme nach dem Löschen. Der
+  Auslöser muss also früh kommen.
 
 ## Test
 

@@ -241,6 +241,23 @@ PARAM_DEFINE_FLOAT(FI_SAF_CALM_RATE, 20.f);
 PARAM_DEFINE_FLOAT(FI_SAF_CALM_T, 2.f);
 
 /**
+ * EKF tilt uncertainty after a gyro fault is cleared.
+ *
+ * A cleared gyro bias leaves the attitude error it has integrated in the estimate.
+ * ekf2 raises its roll/pitch uncertainty to this value when the gyro fault ends, so
+ * that velocity and position fusion re-level the filter within seconds.
+ * 0 disables it.
+ *
+ * @unit deg
+ * @min 0
+ * @max 60
+ * @decimal 0
+ * @increment 1
+ * @group Fault Injection Safety
+ */
+PARAM_DEFINE_FLOAT(FI_SAF_EKF_TILT, 20.f);
+
+/**
  * Lock new faults until disarm.
  *
  * After a trigger, new fault commands are rejected until the vehicle is disarmed.
