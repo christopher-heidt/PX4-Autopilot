@@ -31,14 +31,33 @@
 # [Ohm], kleiner = groesseres Leck
 1	1	FI_BAT_RLK_MIN	2.0	9
 #
-# Motor: TODO Grenzen aus der Simulation noch offen.
-# Bis dahin gelten die Standardwerte des Moduls (FI_MOT_EFF_MIN 0.5,
-# FI_MOT_TAU_MAX 0.5 s, FI_MOT_DT_MAX 0.25 s) und Motorfehler sollten im Flug
-# nicht verwendet bzw. nicht einkompiliert werden (CONFIG_FAULT_INJECTION_MOTOR_*).
-# 1	1	FI_MOT_EFF_MIN	TODO	9
-# 1	1	FI_MOT_TAU_NOM	TODO	9	(gemessene Zeitkonstante des echten Motors)
-# 1	1	FI_MOT_TAU_MAX	TODO	9
-# 1	1	FI_MOT_DT_MAX	TODO	9
+# Motor: Stabilitaetsgrenzen aus der Gazebo-Reihe (Bericht 14./15.12.2026, SciDom,
+# 397 Tests, Hover 5 m, 10 s Fehler). Werte = Grenze selbst, OHNE Sicherheitsabstand.
+# Einzelmotor = schlechtester Motor, _A = alle Motoren gleichzeitig.
+# FI_MST_EN: 0 = jenseits der Grenze nur Warnung (Ausprobieren), 1 = ablehnen.
+# TODO vor dem Flugversuch: Sicherheitsabstand festlegen und FI_MST_EN auf 1.
+1	1	FI_MST_EN	0	6
+# rotor-speed-loss (kleiner = schwerer)
+1	1	FI_MST_RSL	0.712	9
+1	1	FI_MST_RSL_A	0.538	9
+# loe (kleiner = schwerer)
+1	1	FI_MST_LOE	0.425	9
+1	1	FI_MST_LOE_A	0.613	9
+# rotor-speed-limit (kleiner = schwerer)
+1	1	FI_MST_LIM	0.5	9
+1	1	FI_MST_LIM_A	0.5	9
+# deadtime [s] (groesser = schwerer)
+1	1	FI_MST_DT	0.145	9
+1	1	FI_MST_DT_A	0.02	9
+# delay tau [s] (groesser = schwerer)
+1	1	FI_MST_TAU	0.375	9
+1	1	FI_MST_TAU_A	0.125	9
+# Alte gemeinsame Untergrenze fuer loe/loss/limit. Standard 0.5 wuerde loe 0.425
+# ablehnen, obwohl stabil; die FI_MST_*-Grenzen uebernehmen die Aufgabe.
+1	1	FI_MOT_EFF_MIN	0.4	9
+# FI_MOT_TAU_MAX 0.5 s und FI_MOT_DT_MAX 0.25 s bleiben Standard (harte Obergrenzen).
+# TODO: gemessene Zeitkonstante des echten Motors
+# 1	1	FI_MOT_TAU_NOM	TODO	9
 #
 # GPS: TODO Grenze aus der Simulation noch offen.
 # Bis dahin gilt der Standardwert FI_GPS_SPF_VMAX 5 m/s, und GPS-Fehler sollten
@@ -67,6 +86,10 @@
 # ~2,4 s und Drohne gefangen, mit 3,0 erst nach ~4 s und Absturz/Wegdriften.
 # Fuer Versuche mit Flugbewegung knapp ueber die geplante Geschwindigkeit setzen.
 1	1	FI_SAF_VEL_MAX	1.0	9
+# [m/s] Sinkrate aus rohem GPS. Faengt den Schubverlust bei Motorfehlern auf allen
+# Motoren ab (Gazebo 17.12.: rotor-speed-loss 0,45 alle Motoren faellt 5 m in < 2 s).
+# Muss ueber MPC_Z_VEL_MAX_DN (normales Sinken) liegen. 0 = aus
+1	1	FI_SAF_VZ_MAX	2.0	9
 # [deg] Neigung aus dem Referenz-EKF (EKF auf einer IMU ohne Fehler, nicht verfaelscht).
 # SIH-Test Gyro-Bias 0,08: mit 8 Ausloeser nach 1,2-2,2 s, max. 8-23 deg, stabil.
 # Normales Schweben 2-5 deg; bei Wind auf 10-12 erhoehen.

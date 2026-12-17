@@ -127,6 +127,13 @@ private:
 	uint8_t handleCommand(const fault_injection_command_s &cmd, hrt_abstime now);
 
 	uint8_t handleMotorCommand(const fault_injection_command_s &cmd);
+
+	/**
+	 * Compare a motor fault command with the stability limits FI_MST_* (single motor or
+	 * all motors). Beyond the limit: warning (FI_MST_EN = 0) or rejection (FI_MST_EN = 1).
+	 * @return RESULT_ACCEPTED or RESULT_REJECTED_RANGE
+	 */
+	uint8_t checkMotorStabilityLimit(const fault_injection_command_s &cmd);
 	uint8_t handleImuCommand(const fault_injection_command_s &cmd);
 	uint8_t handleGpsCommand(const fault_injection_command_s &cmd);
 	uint8_t handleBatteryCommand(const fault_injection_command_s &cmd);
@@ -236,6 +243,17 @@ private:
 		(ParamFloat<px4::params::FI_MOT_TAU_NOM>) _param_fi_mot_tau_nom,
 		(ParamFloat<px4::params::FI_MOT_TAU_MAX>) _param_fi_mot_tau_max,
 		(ParamFloat<px4::params::FI_MOT_DT_MAX>) _param_fi_mot_dt_max,
+		(ParamInt<px4::params::FI_MST_EN>) _param_fi_mst_en,
+		(ParamFloat<px4::params::FI_MST_RSL>) _param_fi_mst_rsl,
+		(ParamFloat<px4::params::FI_MST_RSL_A>) _param_fi_mst_rsl_a,
+		(ParamFloat<px4::params::FI_MST_LOE>) _param_fi_mst_loe,
+		(ParamFloat<px4::params::FI_MST_LOE_A>) _param_fi_mst_loe_a,
+		(ParamFloat<px4::params::FI_MST_LIM>) _param_fi_mst_lim,
+		(ParamFloat<px4::params::FI_MST_LIM_A>) _param_fi_mst_lim_a,
+		(ParamFloat<px4::params::FI_MST_DT>) _param_fi_mst_dt,
+		(ParamFloat<px4::params::FI_MST_DT_A>) _param_fi_mst_dt_a,
+		(ParamFloat<px4::params::FI_MST_TAU>) _param_fi_mst_tau,
+		(ParamFloat<px4::params::FI_MST_TAU_A>) _param_fi_mst_tau_a,
 		(ParamFloat<px4::params::FI_GYR_BIAS_MAX>) _param_fi_gyr_bias_max,
 		(ParamFloat<px4::params::FI_GPS_SPF_VMAX>) _param_fi_gps_spf_vmax,
 		(ParamFloat<px4::params::FI_BAT_RLK_MIN>) _param_fi_bat_rlk_min,
@@ -248,6 +266,7 @@ private:
 		(ParamFloat<px4::params::FI_SAF_ATT_ERR>) _param_fi_saf_att_err,
 		(ParamFloat<px4::params::FI_SAF_RATE_ERR>) _param_fi_saf_rate_err,
 		(ParamFloat<px4::params::FI_SAF_VEL_MAX>) _param_fi_saf_vel_max,
+		(ParamFloat<px4::params::FI_SAF_VZ_MAX>) _param_fi_saf_vz_max,
 		(ParamFloat<px4::params::FI_SAF_REF_TILT>) _param_fi_saf_ref_tilt,
 		(ParamFloat<px4::params::FI_SAF_TRIG_T>) _param_fi_saf_trig_t,
 		(ParamBool<px4::params::FI_SAF_FS>) _param_fi_saf_fs,

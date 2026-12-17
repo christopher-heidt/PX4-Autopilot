@@ -73,6 +73,7 @@ enum Trigger : uint16_t {
 	TRIGGER_BATTERY      = 1u << 7,  ///< battery warning
 	TRIGGER_STICKS       = 1u << 8,  ///< pilot moved the sticks in an autonomous mode
 	TRIGGER_REF_TILT     = 1u << 9,  ///< tilt of the reference EKF (unfaulted IMU) above limit
+	TRIGGER_SINK_RATE    = 1u << 10, ///< sink rate from raw GPS above limit (loss of thrust)
 };
 
 /** Phases of the safety sequence (FaultInjectionState::SAFETY_PHASE_*). */
@@ -101,6 +102,7 @@ struct Limits {
 	float att_error{0.f};           ///< FI_SAF_ATT_ERR
 	float rate_error{0.f};          ///< FI_SAF_RATE_ERR
 	float velocity{0.f};            ///< FI_SAF_VEL_MAX [m/s]
+	float sink_rate{0.f};           ///< FI_SAF_VZ_MAX [m/s], 0 = off
 	float ref_tilt{0.f};            ///< FI_SAF_REF_TILT
 	float trigger_time{0.f};        ///< FI_SAF_TRIG_T: condition must hold this long
 
@@ -139,6 +141,8 @@ struct Inputs {
 
 	bool velocity_valid{false};
 	float velocity{0.f};            ///< horizontal ground speed from raw GPS [m/s]
+	bool sink_rate_valid{false};
+	float sink_rate{0.f};           ///< downward speed from raw GPS (vel_d) [m/s], positive = sinking
 
 	/// Tilt from an EKF2 instance that runs on an IMU without injected fault (multi-EKF).
 	/// Not falsified by a gyro fault; preferred by the tilt kill when valid.
@@ -216,6 +220,7 @@ private:
 	HoldTimer _att_error_timer;
 	HoldTimer _rate_error_timer;
 	HoldTimer _velocity_timer;
+	HoldTimer _sink_rate_timer;
 	HoldTimer _ref_tilt_timer;
 	HoldTimer _calm_timer;
 	HoldTimer _abort_tilt_timer;

@@ -138,6 +138,23 @@ PARAM_DEFINE_FLOAT(FI_SAF_RATE_ERR, 60.f);
 PARAM_DEFINE_FLOAT(FI_SAF_VEL_MAX, 3.f);
 
 /**
+ * Attitude watchdog: maximum sink rate.
+ *
+ * Downward speed from the raw GPS (sensor_gps vel_d). Catches the loss of thrust of
+ * motor faults on all motors (the vehicle falls without tilting, simulation 17.12.2026:
+ * rotor-speed loss 0.45 on all motors falls 5 m in under 2 s). Must lie above the
+ * normal descent speed MPC_Z_VEL_MAX_DN. 0 disables the check.
+ *
+ * @unit m/s
+ * @min 0
+ * @max 10
+ * @decimal 1
+ * @increment 0.5
+ * @group Fault Injection Safety
+ */
+PARAM_DEFINE_FLOAT(FI_SAF_VZ_MAX, 2.f);
+
+/**
  * Attitude watchdog: maximum tilt of the reference EKF.
  *
  * Needs multi-EKF (EKF2_MULTI_IMU >= 2, SENS_IMU_MODE = 0) and a gyro fault on a single

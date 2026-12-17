@@ -49,6 +49,7 @@ void SafetyMonitor::reset()
 	_att_error_timer.reset();
 	_rate_error_timer.reset();
 	_velocity_timer.reset();
+	_sink_rate_timer.reset();
 	_ref_tilt_timer.reset();
 	_calm_timer.reset();
 	_abort_tilt_timer.reset();
@@ -85,6 +86,11 @@ uint16_t SafetyMonitor::evaluateTriggers(const Inputs &in, const Limits &lim, fl
 	if (_velocity_timer.update(in.velocity_valid && lim.velocity > 0.f && in.velocity > lim.velocity,
 				   dt, lim.trigger_time)) {
 		triggers |= TRIGGER_VELOCITY;
+	}
+
+	if (_sink_rate_timer.update(in.sink_rate_valid && lim.sink_rate > 0.f && in.sink_rate > lim.sink_rate,
+				    dt, lim.trigger_time)) {
+		triggers |= TRIGGER_SINK_RATE;
 	}
 
 	if (_ref_tilt_timer.update(in.ref_tilt_valid && lim.ref_tilt > 0.f && in.ref_tilt > lim.ref_tilt,

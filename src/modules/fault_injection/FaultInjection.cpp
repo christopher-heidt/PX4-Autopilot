@@ -303,6 +303,12 @@ uint8_t FaultInjection::handleMotorCommand(const fault_injection_command_s &cmd)
 	const uint8_t last = all ? state_s::NUM_MOTORS - 1 : cmd.instance;
 	const float v0 = cmd.value[0];
 
+	// Stability limits from the simulation series (FI_MST_*). Only adds a warning or a
+	// rejection, the range checks and the fault values below are unchanged.
+	if (checkMotorStabilityLimit(cmd) != state_s::RESULT_ACCEPTED) {
+		return state_s::RESULT_REJECTED_RANGE;
+	}
+
 	switch (cmd.type) {
 	case cmd_s::TYPE_MOTOR_LOE:
 	case cmd_s::TYPE_MOTOR_ROTOR_SPEED_LOSS:
@@ -390,6 +396,62 @@ uint8_t FaultInjection::handleMotorCommand(const fault_injection_command_s &cmd)
 
 	updateMotorActiveMask();
 	return state_s::RESULT_ACCEPTED;
+}
+
+uint8_t FaultInjection::checkMotorStabilityLimit(const fault_injection_command_s &cmd)
+{
+	const bool all = (cmd.instance == cmd_s::INSTANCE_ALL);
+	const float v0 = cmd.value[0];
+	float limit = 0.f;
+	bool beyond = false;
+	const char *name = "";
+
+	switch (cmd.type) {
+	case cmd_s::TYPE_MOTOR_ROTOR_SPEED_LOSS:
+		name = "rotor-speed loss";
+		limit = all ? _param_fi_mst_rsl_a.get() : _param_fi_mst_rsl.get();
+		beyond = v0 < limit; // smaller = more severe
+		break;
+
+	case cmd_s::TYPE_MOTOR_LOE:
+		name = "LoE";
+		limit = all ? _param_fi_mst_loe_a.get() : _param_fi_mst_loe.get();
+		beyond = v0 < limit;
+		break;
+
+	case cmd_s::TYPE_MOTOR_ROTOR_SPEED_LIMIT:
+		name = "rotor-speed limit";
+		limit = all ? _param_fi_mst_lim_a.get() : _param_fi_mst_lim.get();
+		beyond = v0 < limit;
+		break;
+
+	case cmd_s::TYPE_MOTOR_DEAD_TIME:
+		name = "dead time";
+		limit = all ? _param_fi_mst_dt_a.get() : _param_fi_mst_dt.get();
+		beyond = v0 > limit; // larger = more severe
+		break;
+
+	case cmd_s::TYPE_MOTOR_DELAY: {
+			name = "response lag";
+			limit = all ? _param_fi_mst_tau_a.get() : _param_fi_mst_tau.get();
+			const float tau_down = (PX4_ISFINITE(cmd.value[1]) && cmd.value[1] > 0.f) ? cmd.value[1] : v0;
+			beyond = (v0 > 0.f) && (v0 > limit || tau_down > limit);
+			break;
+		}
+
+	default:
+		return state_s::RESULT_ACCEPTED;
+	}
+
+	if (!beyond) {
+		return state_s::RESULT_ACCEPTED;
+	}
+
+	const bool reject = (_param_fi_mst_en.get() == 1);
+	mavlink_log_warning(&_mavlink_log_pub, "FI: %s %.3f beyond stability limit %.3f (%s)%s",
+			    name, (double)v0, (double)limit, all ? "all motors" : "1 motor",
+			    reject ? ", rejected (FI_MST_EN)" : ", test only");
+	return reject ? state_s::RESULT_REJECTED_RANGE : state_s::RESULT_ACCEPTED;
 }
 
 uint8_t FaultInjection::handleImuCommand(const fault_injection_command_s &cmd)
@@ -647,6 +709,7 @@ fault_injection::safety::Limits FaultInjection::safetyLimits() const
 	lim.att_error = math::radians(_param_fi_saf_att_err.get());
 	lim.rate_error = math::radians(_param_fi_saf_rate_err.get());
 	lim.velocity = _param_fi_saf_vel_max.get();
+	lim.sink_rate = _param_fi_saf_vz_max.get();
 	lim.ref_tilt = math::radians(_param_fi_saf_ref_tilt.get());
 	lim.trigger_time = _param_fi_saf_trig_t.get();
 	lim.use_failsafe = _param_fi_saf_fs.get();
@@ -756,6 +819,9 @@ fault_injection::safety::Inputs FaultInjection::collectSafetyInputs(hrt_abstime 
 	if (fresh(_sensor_gps.timestamp, now, GPS_DATA_TIMEOUT) && _sensor_gps.vel_ned_valid && _sensor_gps.fix_type >= 3) {
 		in.velocity = matrix::Vector2f{_sensor_gps.vel_n_m_s, _sensor_gps.vel_e_m_s}.norm();
 		in.velocity_valid = PX4_ISFINITE(in.velocity);
+		// sink rate (loss of thrust, e.g. motor faults on all motors): vel_d > 0 = down
+		in.sink_rate = _sensor_gps.vel_d_m_s;
+		in.sink_rate_valid = PX4_ISFINITE(in.sink_rate);
 	}
 
 	// Tilt of the reference EKF (other IMU), not falsified by the gyro fault.
@@ -928,6 +994,7 @@ void FaultInjection::triggerText(uint16_t triggers, char *buf, size_t len)
 		{TRIGGER_BATTERY, "battery warning"},
 		{TRIGGER_STICKS, "pilot sticks"},
 		{TRIGGER_REF_TILT, "reference tilt"},
+		{TRIGGER_SINK_RATE, "sink rate"},
 	};
 
 	buf[0] = '\0';
@@ -1111,14 +1178,21 @@ int FaultInjection::checkConfiguration()
 
 	PX4_INFO("limits: gyro bias <= %.3f rad/s, battery leak >= %.1f Ohm, duration <= %.0f s",
 		 (double)get("FI_GYR_BIAS_MAX"), (double)get("FI_BAT_RLK_MIN"), (double)get("FI_DUR_MAX"));
-	PX4_INFO("limits: motor effectiveness >= %.2f, GPS spoofing <= %.1f m/s (TODO: from simulation)",
+	PX4_INFO("limits: motor effectiveness >= %.2f, GPS spoofing <= %.1f m/s (GPS: TODO from simulation)",
 		 (double)get("FI_MOT_EFF_MIN"), (double)get("FI_GPS_SPF_VMAX"));
+	PX4_INFO("motor stability limits (1 motor / all): loss %.3f/%.3f, LoE %.3f/%.3f, limit %.3f/%.3f, "
+		 "dead time %.3f/%.3f s, lag %.3f/%.3f s",
+		 (double)get("FI_MST_RSL"), (double)get("FI_MST_RSL_A"), (double)get("FI_MST_LOE"), (double)get("FI_MST_LOE_A"),
+		 (double)get("FI_MST_LIM"), (double)get("FI_MST_LIM_A"), (double)get("FI_MST_DT"), (double)get("FI_MST_DT_A"),
+		 (double)get("FI_MST_TAU"), (double)get("FI_MST_TAU_A"));
 
 	// Block 1/2: injection and limits
 	require(get("SYS_FAILURE_EN") > 0.5f, "SYS_FAILURE_EN = 1 (fault injection enabled)");
 	require(get("FI_DUR_MAX") > 0.f, "FI_DUR_MAX > 0 (time limit active)");
 	require(get("FI_DISARM_CLR") > 0.5f, "FI_DISARM_CLR = 1 (clear on disarm)");
 	recommend(get("FI_ALLOW_DISARM") < 0.5f, "FI_ALLOW_DISARM = 0 (no faults on the ground)");
+	recommend(get("FI_MST_EN") > 0.5f,
+		  "FI_MST_EN = 1 (motor faults beyond the stability limit rejected; 0 = test only)");
 
 	// Block 3: monitor
 	require(get("FI_SAF_EN") > 0.5f, "FI_SAF_EN = 1 (safety concept active)");
@@ -1138,6 +1212,9 @@ int FaultInjection::checkConfiguration()
 	recommend(get("FI_SAF_ATT_ERR") > 0.f, "FI_SAF_ATT_ERR > 0 (attitude error watchdog)");
 	recommend(get("FI_SAF_RATE_ERR") > 0.f, "FI_SAF_RATE_ERR > 0 (rate error watchdog)");
 	recommend(get("FI_SAF_VEL_MAX") > 0.f, "FI_SAF_VEL_MAX > 0 (velocity watchdog, raw GPS)");
+	recommend(get("FI_SAF_VZ_MAX") > 0.f, "FI_SAF_VZ_MAX > 0 (sink rate watchdog, raw GPS)");
+	recommend(get("FI_SAF_VZ_MAX") <= 0.f || get("FI_SAF_VZ_MAX") > get("MPC_Z_VEL_MAX_DN"),
+		  "FI_SAF_VZ_MAX > MPC_Z_VEL_MAX_DN (normal descent does not trigger)");
 	recommend(get("FI_SAF_REF_TILT") > 0.f && get("EKF2_MULTI_IMU") >= 2.f && get("SENS_IMU_MODE") < 0.5f,
 		  "reference tilt: FI_SAF_REF_TILT > 0, EKF2_MULTI_IMU >= 2, SENS_IMU_MODE = 0");
 	recommend(get("EKF2_MULTI_IMU") < 2.f

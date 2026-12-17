@@ -54,6 +54,7 @@ Limits defaultLimits()
 	lim.att_error = 0.2618f;     // 15 deg
 	lim.rate_error = 1.0472f;    // 60 deg/s
 	lim.velocity = 3.f;
+	lim.sink_rate = 2.f;
 	lim.ref_tilt = 0.2094f;      // 12 deg
 	lim.trigger_time = 0.3f;
 	lim.calm_att = 0.1745f;      // 10 deg
@@ -76,6 +77,7 @@ Inputs flyingWithFault()
 	in.att_error_valid = true;
 	in.rate_error_valid = true;
 	in.velocity_valid = true;
+	in.sink_rate_valid = true;
 	return in;
 }
 
@@ -151,6 +153,7 @@ TEST(SafetyMonitor, EachWatchdogCheckTriggers)
 		{[](Inputs & i) { i.att_error = 0.3f; }, TRIGGER_ATT_ERROR},
 		{[](Inputs & i) { i.rate_error = 1.2f; }, TRIGGER_RATE_ERROR},
 		{[](Inputs & i) { i.velocity = 4.f; }, TRIGGER_VELOCITY},
+		{[](Inputs & i) { i.sink_rate = 3.f; }, TRIGGER_SINK_RATE},
 		{[](Inputs & i) { i.ref_tilt_valid = true; i.ref_tilt = 0.25f; }, TRIGGER_REF_TILT},
 	};
 
@@ -401,4 +404,14 @@ TEST(SafetyMonitor, AbortTiltPrefersReferenceTilt)
 	in.tilt = 1.2f;
 	in.ref_tilt = 0.2f;
 	EXPECT_EQ(run(m2, in, defaultLimits(), 50).abort, Abort::None);
+}
+
+TEST(SafetyMonitor, ClimbingAndNormalDescentDoNotTrigger)
+{
+	SafetyMonitor m;
+	Inputs in = flyingWithFault();
+	in.sink_rate = -3.f;  // climbing
+	EXPECT_FALSE(run(m, in, defaultLimits(), 50).clear_faults);
+	in.sink_rate = 1.5f;  // normal descent (MPC_Z_VEL_MAX_DN)
+	EXPECT_FALSE(run(m, in, defaultLimits(), 50).clear_faults);
 }
