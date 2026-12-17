@@ -17,6 +17,7 @@ The safety concept runs with the flight test values of params/sicherheitskonzept
 Groups (motor: one motor = worst motor of the report, and all motors):
   ueber    value clearly beyond the limit: the safety concept should clear it, vehicle recovers
   grenze   value exactly at the limit: the fault should run its 10 s unchanged
+  kombi    several faults at once, each within its margin value
   abstand  proposed flight values with safety margin (MARGIN): no reaction expected
   gyro     gyro bias at the limit 0.025 (no reaction) and beyond 0.08 x / 0.2 z (cleared;
            FI_GYR_BIAS_MAX raised for the test)
@@ -53,13 +54,8 @@ SKIP_PARAMS = {"EKF2_MULTI_IMU", "SENS_IMU_MODE", "EKF2_SEL_IMU_RAT", "EKF2_SEL_
 EXTRA_PARAMS = [
     ("NAV_DLL_ACT", "0"),       # no ground station
     ("COM_RC_IN_MODE", "4"),    # no RC in the simulation
-    ("THR_MDL_FAC", "0.67"),    # as in the report / test sequences
     ("FI_MOT_EFF_MIN", "0"),    # old shared floor 0.5 would reject LoE 0.425 and 0.3
     ("FI_MST_EN", "0"),         # beyond the limit: warn only (test phase)
-    # THR_MDL_FAC 0.67 makes the Gazebo model oscillate in hover already without fault
-    # (rate error median ~45 deg/s, p95 ~70 deg/s): the flight value 60 deg/s would fire on
-    # the oscillation itself. 120 deg/s still catches yaw spinning (150-260 deg/s).
-    ("FI_SAF_RATE_ERR", "120"),
 ]
 
 # (group, CLI type, motor, value); motor "all" = all motors
@@ -100,6 +96,17 @@ def build_cases(groups: list[str], types: list[str]) -> list[dict]:
                 for m, v in ((str(motor), v1), ("all", v_all)):
                     cases.append({"group": group, "name": f"{ftype}_{m}_{v:g}",
                                   "cli": ["motor", ftype, m, f"{v:g}", "-d", "10"]})
+        elif group == "kombi":
+            # several faults at once, each within its own (margin) limit
+            cases.append({"group": group, "name": "loe1_0.5+loss2_0.78",
+                          "cli_pre": [["motor", "loe", "1", "0.5", "-d", "10"]],
+                          "cli": ["motor", "rotor-speed-loss", "2", "0.78", "-d", "10"]})
+            cases.append({"group": group, "name": "gyro_0.025+loe2_0.5",
+                          "cli_pre": [["imu", "gyro-bias", "0", "0.025", "0", "0", "-d", "10"]],
+                          "cli": ["motor", "loe", "2", "0.5", "-d", "10"]})
+            cases.append({"group": group, "name": "delay_all_0.1+deadtime_all_0.016",
+                          "cli_pre": [["motor", "delay", "all", "0.1", "-d", "10"]],
+                          "cli": ["motor", "deadtime", "all", "0.016", "-d", "10"]})
         elif group == "gyro":
             cases.append({"group": group, "name": "x_0.025",
                           "cli": ["imu", "gyro-bias", "0", "0.025", "0", "0", "-d", "10"]})
@@ -121,6 +128,12 @@ def build_cases(groups: list[str], types: list[str]) -> list[dict]:
                                      ["motor", "delay", "0", "0.5", "-d", "10"],
                                      ["imu", "gyro-bias", "0", "0.05", "0", "0", "-d", "10"]],
                           "cli": ["motor", "loe", "2", "0.425", "-d", "10"],
+                          "params": [("FI_MST_EN", "1"), ("FI_MOT_EFF_MIN", "0.4")]})
+            cases.append({"group": group, "name": "zweiter_motorfehler",
+                          "cli_pre": [["motor", "loe", "2", "0.5", "-d", "10"]],
+                          "reject": [["motor", "delay", "all", "0.1", "-d", "10"],
+                                     ["motor", "rotor-speed-loss", "1", "0.78", "-d", "10"],
+                                     ["motor", "loe", "1", "0.5", "-d", "10"]],
                           "params": [("FI_MST_EN", "1"), ("FI_MOT_EFF_MIN", "0.4")]})
     return cases
 
@@ -224,7 +237,9 @@ def fly_case(px4: Px4, run_dir: Path, case: dict, args) -> dict:
             if line.startswith("#") or len(parts) < 4 or parts[2] in SKIP_PARAMS:
                 continue
             params.append((parts[2], parts[3]))
-        params += EXTRA_PARAMS + [("MIS_TAKEOFF_ALT", f"{args.hoehe:g}")] + case.get("params", [])
+        params += EXTRA_PARAMS + [("MIS_TAKEOFF_ALT", f"{args.hoehe:g}"),
+                                  ("THR_MDL_FAC", f"{args.thr_mdl_fac:g}"),
+                                  ("FI_SAF_RATE_ERR", f"{args.rate_err:g}")] + case.get("params", [])
         for name, value_s in params:
             px4.run("param", "set", name, value_s)
         set_names = [n for n, _ in params]
@@ -246,14 +261,17 @@ def fly_case(px4: Px4, run_dir: Path, case: dict, args) -> dict:
         ev("hover_reached", alt=px4.alt())
         time.sleep(args.settle)
 
+        for pre in case.get("cli_pre", []):
+            out = px4.run("fault_injection", *pre)
+            ev("fault_on_pre", cmd="fault_injection " + " ".join(pre), response=out.splitlines()[-1:])
         info["rejected"] = []
         for rej in case.get("reject", []):
             out = px4.run("fault_injection", *rej)
             ok = "rejected" in out
             info["rejected"].append({"cmd": " ".join(rej), "rejected": ok, "response": out.splitlines()[-1:]})
             ev("reject_check", cmd=" ".join(rej), rejected=ok)
-        cli = case["cli"]
-        out = px4.run("fault_injection", *cli)
+        cli = case.get("cli", [])
+        out = px4.run("fault_injection", *cli) if cli else "no main command"
         ev("fault_on", cmd="fault_injection " + " ".join(cli), response=out.splitlines()[-3:])
 
         t_end = time.monotonic() + 30
@@ -302,21 +320,26 @@ def copy_latest_ulog(log_dir: Path, since: float, target: Path) -> str | None:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--gruppen", nargs="+", choices=["ueber", "grenze", "abstand", "gyro", "batterie", "sperre"],
+    p.add_argument("--gruppen", nargs="+", choices=["ueber", "grenze", "abstand", "kombi", "gyro", "batterie", "sperre"],
                    default=["ueber", "grenze", "gyro", "batterie", "sperre"])
     p.add_argument("--typen", nargs="+", choices=list(LIMITS), default=list(LIMITS))
     p.add_argument("--sim-config", default="adp_anomaly_integration::scidom")
     p.add_argument("--gui", action="store_true", help="Gazebo with GUI (default headless)")
+    p.add_argument("--wdh", type=int, default=1, help="fly every case this many times")
+    p.add_argument("--thr-mdl-fac", type=float, default=0.67,
+                   help="THR_MDL_FAC (report 0.67; 0 = Gazebo model without hover oscillation)")
+    p.add_argument("--rate-err", type=float, default=120.0,
+                   help="FI_SAF_RATE_ERR [deg/s] (flight value 60; 120 with THR_MDL_FAC 0.67)")
     p.add_argument("--hoehe", type=float, default=10.0, help="hover height [m] (report: 5 m)")
     p.add_argument("--settle", type=float, default=10.0, help="hover before the fault [s]")
     p.add_argument("--out-root", type=Path, default=DEFAULT_ROOT)
     p.add_argument("--dry-run", action="store_true")
     args = p.parse_args()
 
-    cases = build_cases(args.gruppen, args.typen)
+    cases = [c for c in build_cases(args.gruppen, args.typen) for _ in range(args.wdh)]
     print(f"{len(cases)} Laeufe (~{3 * len(cases)} min):")
     for i, c in enumerate(cases, 1):
-        print(f"  {i:2d}  {c['group']:8s} fault_injection {' '.join(c['cli'])}")
+        print(f"  {i:2d}  {c['group']:8s} fault_injection {' '.join(c.get('cli') or c['cli_pre'][0])}")
     if args.dry_run:
         return 0
     if not os.environ.get("PX4_AUTOPILOT_DIR"):

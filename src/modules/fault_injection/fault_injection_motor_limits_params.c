@@ -41,7 +41,8 @@
  * value after which the vehicle still stabilized (hover 5 m, Position mode, 10 s fault),
  * WITHOUT safety margin. The single-motor value is the worst of motors 0 to 3.
  *
- * A command beyond the limit is only reported (FI_MST_EN = 0) or rejected (FI_MST_EN = 1).
+ * A command beyond the limit, or a second motor fault while one is active, is only
+ * reported (FI_MST_EN = 0) or rejected (FI_MST_EN = 1).
  * The absolute ranges FI_MOT_EFF_MIN, FI_MOT_TAU_MAX and FI_MOT_DT_MAX still apply.
  */
 
@@ -49,7 +50,8 @@
  * Motor stability limits: action beyond the limit.
  *
  * What happens to a motor fault command whose value lies beyond the FI_MST_* stability
- * limit. Warn only: the fault is accepted and a warning is sent (testing phase, the safety
+ * limit, and to a second motor fault while one is already active (the limits hold for
+ * one fault at a time; combinations can be unstable). Warn only: the fault is accepted and a warning is sent (testing phase, the safety
  * concept must then abort the fault). Reject: the command is rejected like an out-of-range
  * value (flight tests).
  *

@@ -443,11 +443,28 @@ uint8_t FaultInjection::checkMotorStabilityLimit(const fault_injection_command_s
 		return state_s::RESULT_ACCEPTED;
 	}
 
+	const bool reject = (_param_fi_mst_en.get() == 1);
+
+	// The limits hold for ONE motor fault at a time: two faults that are each within their
+	// limit can together be unstable (Gazebo 17.12.2026: delay all 0.1 s + dead time all
+	// 0.016 s rocked up to 57-63 deg). A second motor fault is therefore treated like a value
+	// beyond the limit. Clearing (neutral value) is always allowed.
+	const bool activating = (cmd.type == cmd_s::TYPE_MOTOR_DEAD_TIME || cmd.type == cmd_s::TYPE_MOTOR_DELAY)
+				? (v0 > 0.f) : (v0 < 1.f - EFFECTIVENESS_EPS);
+
+	if (activating && _state.motor_active_mask != 0) {
+		mavlink_log_warning(&_mavlink_log_pub, "FI: %s while another motor fault is active%s", name,
+				    reject ? ", rejected (FI_MST_EN, clear first)" : ", test only");
+
+		if (reject) {
+			return state_s::RESULT_REJECTED_RANGE;
+		}
+	}
+
 	if (!beyond) {
 		return state_s::RESULT_ACCEPTED;
 	}
 
-	const bool reject = (_param_fi_mst_en.get() == 1);
 	mavlink_log_warning(&_mavlink_log_pub, "FI: %s %.3f beyond stability limit %.3f (%s)%s",
 			    name, (double)v0, (double)limit, all ? "all motors" : "1 motor",
 			    reject ? ", rejected (FI_MST_EN)" : ", test only");
