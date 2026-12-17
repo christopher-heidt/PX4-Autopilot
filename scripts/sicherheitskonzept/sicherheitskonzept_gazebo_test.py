@@ -22,6 +22,8 @@ Groups (motor: one motor = worst motor of the report, and all motors):
   gyro     gyro bias at the limit 0.025 (no reaction) and beyond 0.08 x / 0.2 z (cleared;
            FI_GYR_BIAS_MAX raised for the test)
   batterie leak 2 Ohm with BAT_LOW_THR raised so the warning comes during the flight
+  extrem   far beyond the limits (motor off, 0.25 s dead time, 1 s delay, 1 rad/s gyro bias,
+           0.2 Ohm leak): the safety concept must clear them at once
   sperre   FI_MST_EN = 1 and FI_GYR_BIAS_MAX 0.025: commands beyond the limits are rejected
 
 Afterwards: python3 auswertung_sicherheitskonzept.py <batch folder>
@@ -121,6 +123,21 @@ def build_cases(groups: list[str], types: list[str]) -> list[dict]:
                           "cli": ["battery", "leak", "2", "-d", "10"],
                           "params": [("BAT_LOW_THR", "0.955"), ("BAT_CRIT_THR", "0.07"),
                                      ("BAT_EMERGEN_THR", "0.05")]})
+        elif group == "extrem":
+            # far beyond every limit, up to the absolute parameter ranges
+            for name, cli, params in (
+                ("loss_1_0_motor_aus", ["motor", "rotor-speed-loss", "1", "0", "-d", "10"], []),
+                ("loe_2_0_motor_aus", ["motor", "loe", "2", "0", "-d", "10"], []),
+                ("loss_all_0.2", ["motor", "rotor-speed-loss", "all", "0.2", "-d", "10"], []),
+                ("limit_all_0.2", ["motor", "rotor-speed-limit", "all", "0.2", "-d", "10"], []),
+                ("deadtime_3_0.25", ["motor", "deadtime", "3", "0.25", "-d", "10"], []),
+                ("deadtime_all_0.25", ["motor", "deadtime", "all", "0.25", "-d", "10"], []),
+                ("delay_all_1.0", ["motor", "delay", "all", "1.0", "-d", "10"], [("FI_MOT_TAU_MAX", "1.0")]),
+                ("gyro_x_1.0", ["imu", "gyro-bias", "0", "1.0", "0", "0", "-d", "10"], [("FI_GYR_BIAS_MAX", "1.0")]),
+                ("gyro_z_1.0", ["imu", "gyro-bias", "0", "0", "0", "1.0", "-d", "10"], [("FI_GYR_BIAS_MAX", "1.0")]),
+                ("batterie_leak_0.2ohm", ["battery", "leak", "0.2", "-d", "10"], [("FI_BAT_RLK_MIN", "0.1")]),
+            ):
+                cases.append({"group": group, "name": name, "cli": cli, "params": params})
         elif group == "sperre":
             cases.append({"group": group, "name": "abgelehnt_dann_grenze",
                           "reject": [["motor", "rotor-speed-loss", "all", "0.45", "-d", "10"],
@@ -239,7 +256,8 @@ def fly_case(px4: Px4, run_dir: Path, case: dict, args) -> dict:
             params.append((parts[2], parts[3]))
         params += EXTRA_PARAMS + [("MIS_TAKEOFF_ALT", f"{args.hoehe:g}"),
                                   ("THR_MDL_FAC", f"{args.thr_mdl_fac:g}"),
-                                  ("FI_SAF_RATE_ERR", f"{args.rate_err:g}")] + case.get("params", [])
+                                  ("FI_SAF_RATE_ERR", f"{args.rate_err:g}")] + case.get("params", []) \
+            + [tuple(kv.split("=", 1)) for kv in args.param]
         for name, value_s in params:
             px4.run("param", "set", name, value_s)
         set_names = [n for n, _ in params]
@@ -320,8 +338,12 @@ def copy_latest_ulog(log_dir: Path, since: float, target: Path) -> str | None:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--gruppen", nargs="+", choices=["ueber", "grenze", "abstand", "kombi", "gyro", "batterie", "sperre"],
+    p.add_argument("--gruppen", nargs="+", choices=["ueber", "grenze", "abstand", "kombi", "gyro", "batterie", "sperre", "extrem"],
                    default=["ueber", "grenze", "gyro", "batterie", "sperre"])
+    p.add_argument("--faelle", nargs="+", default=[], metavar="TEXT",
+                   help="only cases whose name contains one of these texts")
+    p.add_argument("--param", action="append", default=[], metavar="NAME=WERT",
+                   help="extra parameter for every run (last wins), e.g. FI_ABT_TILT=0")
     p.add_argument("--typen", nargs="+", choices=list(LIMITS), default=list(LIMITS))
     p.add_argument("--sim-config", default="adp_anomaly_integration::scidom")
     p.add_argument("--gui", action="store_true", help="Gazebo with GUI (default headless)")
@@ -336,7 +358,8 @@ def main() -> int:
     p.add_argument("--dry-run", action="store_true")
     args = p.parse_args()
 
-    cases = [c for c in build_cases(args.gruppen, args.typen) for _ in range(args.wdh)]
+    cases = [c for c in build_cases(args.gruppen, args.typen)
+             if not args.faelle or any(f in c["name"] for f in args.faelle) for _ in range(args.wdh)]
     print(f"{len(cases)} Laeufe (~{3 * len(cases)} min):")
     for i, c in enumerate(cases, 1):
         print(f"  {i:2d}  {c['group']:8s} fault_injection {' '.join(c.get('cli') or c['cli_pre'][0])}")
