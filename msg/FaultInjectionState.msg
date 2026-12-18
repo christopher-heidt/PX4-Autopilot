@@ -44,6 +44,21 @@ uint8 RESULT_REJECTED_DISABLED = 1       # SYS_FAILURE_EN = 0
 uint8 RESULT_REJECTED_RANGE = 2          # value outside model validity or FI_* safety limits
 uint8 RESULT_REJECTED_DISARMED = 3       # fault requires an armed vehicle (FI_ALLOW_DISARM = 0)
 uint8 RESULT_UNSUPPORTED = 4             # unknown unit/type/instance combination
+uint8 RESULT_REJECTED_LOCKED = 5         # safety concept: locked after a trigger until disarm (FI_SAF_LOCK)
 uint16 last_sequence
 uint8 last_result
 uint32 command_count                     # number of processed commands
+
+# Safety concept (FI_SAF_*, FI_ABT_*, see lib/fault_injection/SafetyMonitor.hpp)
+uint8 SAFETY_PHASE_IDLE = 0              # no trigger since arming
+uint8 SAFETY_PHASE_RECOVERING = 1        # faults cleared, waiting until the vehicle is calm
+uint8 SAFETY_PHASE_CALM = 2              # vehicle calm, pilot has control
+uint8 safety_phase
+bool safety_locked                       # new faults rejected until disarm
+uint16 safety_triggers                   # trigger bits of the last reaction (SafetyMonitor.hpp, TRIGGER_*)
+
+uint8 ABORT_NONE = 0
+uint8 ABORT_TILT = 1                     # tilt above FI_ABT_TILT
+uint8 ABORT_EMERGENCY_STOP = 2           # placeholder
+uint8 ABORT_GEOFENCE = 3                 # placeholder
+uint8 safety_abort                       # last abort since arming

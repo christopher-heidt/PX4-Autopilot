@@ -37,6 +37,7 @@ px4_add_library(fault_injection_lib
 	BatteryLeakModel.cpp
 	GpsFaultModel.cpp
 	MotorFaultChain.cpp
+	SafetyMonitor.cpp
 )
 
 # Hooks used by the mixer, gyro drivers, GPS selection and battery library
@@ -56,3 +57,4 @@ px4_add_unit_gtest(SRC MotorFaultChainDisabledTest.cpp)
 px4_add_unit_gtest(SRC GyroFaultModelTest.cpp LINKLIBS fault_injection_lib)
 px4_add_unit_gtest(SRC GpsFaultModelTest.cpp LINKLIBS fault_injection_lib)
 px4_add_unit_gtest(SRC BatteryLeakModelTest.cpp LINKLIBS fault_injection_lib)
+px4_add_unit_gtest(SRC SafetyMonitorTest.cpp LINKLIBS fault_injection_lib)

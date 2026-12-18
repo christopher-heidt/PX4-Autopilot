@@ -79,6 +79,11 @@
 #include <uORB/topics/sensor_selection.h>
 #include <uORB/topics/vehicle_attitude.h>
 #include <uORB/topics/vehicle_command.h>
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+#include <uORB/topics/fault_injection_state.h>
+#include <uORB/topics/sensor_gyro.h>
+#include <uORB/SubscriptionMultiArray.hpp>
+#endif // CONFIG_MODULES_FAULT_INJECTION
 #include <uORB/topics/vehicle_command_ack.h>
 #include <uORB/topics/vehicle_global_position.h>
 #include <uORB/topics/vehicle_imu.h>
@@ -427,6 +432,19 @@ private:
 	uORB::PublicationMulti<estimator_innovations_s>      _estimator_innovation_variances_pub{ORB_ID(estimator_innovation_variances)};
 	uORB::PublicationMulti<estimator_innovations_s>      _estimator_innovations_pub{ORB_ID(estimator_innovations)};
 	uORB::PublicationMulti<estimator_sensor_bias_s>      _estimator_sensor_bias_pub{ORB_ID(estimator_sensor_bias)};
+
+#if defined(CONFIG_MODULES_FAULT_INJECTION)
+	uORB::Subscription _fault_injection_state_sub {ORB_ID(fault_injection_state)};
+	bool _fi_gyro_fault_prev{false};
+	uint8_t _fi_gyro_instance_prev{255};
+	bool _fi_own_gyro_faulted{false};          ///< the injected bias acts on this instance's gyro
+	matrix::Vector3f _fi_gyro_bias_before{};   ///< own gyro bias estimate before the fault
+	uORB::SubscriptionMultiArray<estimator_status_s, 4> _fi_estimator_status_subs{ORB_ID::estimator_status};
+	uORB::SubscriptionMultiArray<vehicle_attitude_s, 4> _fi_estimator_attitude_subs{ORB_ID::estimator_attitude};
+
+	/** After a gyro fault: attitude of an EKF instance on another (unfaulted) IMU. */
+	bool faultInjectionReferenceAttitude(uint8_t faulted_gyro_instance, matrix::Quatf &q_ref);
+#endif // CONFIG_MODULES_FAULT_INJECTION
 	uORB::PublicationMulti<estimator_states_s>           _estimator_states_pub{ORB_ID(estimator_states)};
 	uORB::PublicationMulti<estimator_status_flags_s>     _estimator_status_flags_pub{ORB_ID(estimator_status_flags)};
 	uORB::PublicationMulti<estimator_status_s>           _estimator_status_pub{ORB_ID(estimator_status)};

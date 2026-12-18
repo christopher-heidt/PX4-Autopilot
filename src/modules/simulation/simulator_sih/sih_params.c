@@ -339,3 +339,15 @@ PARAM_DEFINE_FLOAT(SIH_T_TAU, 0.05f);
  * @group Simulation In Hardware
  */
 PARAM_DEFINE_INT32(SIH_VEHICLE_TYPE, 0);
+
+/**
+ * Second simulated IMU
+ *
+ * Publishes a second accelerometer and gyroscope with independent noise, e.g. to test
+ * multi-EKF (EKF2_MULTI_IMU) with a fault injected on one IMU only.
+ *
+ * @boolean
+ * @reboot_required true
+ * @group Simulation In Hardware
+ */
+PARAM_DEFINE_INT32(SIH_IMU2, 0);
