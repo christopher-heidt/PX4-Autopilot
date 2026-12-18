@@ -736,8 +736,6 @@ fault_injection::safety::Limits FaultInjection::safetyLimits() const
 	lim.calm_rate = math::radians(_param_fi_saf_calm_rate.get());
 	lim.calm_time = _param_fi_saf_calm_t.get();
 	lim.lock_until_disarm = _param_fi_saf_lock.get();
-	lim.abort_tilt = math::radians(_param_fi_abt_tilt.get());
-	lim.abort_tilt_time = _param_fi_abt_tilt_t.get();
 	lim.abort_estop = _param_fi_abt_estop.get();
 	lim.abort_geofence = _param_fi_abt_gf.get();
 	return lim;
@@ -903,8 +901,7 @@ void FaultInjection::updateSafety(hrt_abstime now, const vehicle_status_s &vehic
 			clearUnit(cmd_s::UNIT_ALL);
 		}
 
-		const char *reason = (out.abort == Abort::Tilt) ? "tilt above FI_ABT_TILT"
-				     : (out.abort == Abort::EmergencyStop) ? "emergency stop" : "geofence";
+		const char *reason = (out.abort == Abort::EmergencyStop) ? "emergency stop" : "geofence";
 		mavlink_log_critical(&_mavlink_log_pub, "FI: ABORT (%s), motors off", reason);
 		forceDisarm(vehicle_status);
 	}
@@ -1249,11 +1246,6 @@ int FaultInjection::checkConfiguration()
 	recommend(get("FI_SAF_LOCK") > 0.5f, "FI_SAF_LOCK = 1 (no new faults until disarm)");
 
 	// Abort
-	const float saf_tilt = get("FI_SAF_TILT");
-	const float abt_tilt = get("FI_ABT_TILT");
-	recommend(abt_tilt > 0.f, "FI_ABT_TILT > 0 (kill on excessive tilt)");
-	require(!(abt_tilt > 0.f && saf_tilt > 0.f) || saf_tilt < abt_tilt,
-		"FI_SAF_TILT < FI_ABT_TILT (faults are cleared before the kill)");
 	recommend(static_cast<int>(get("NAV_RCL_ACT")) != 2, "NAV_RCL_ACT != 2 (no return, concept: land)");
 	recommend((static_cast<int>(get("COM_RCL_EXCEPT")) & 4) == 0, "COM_RCL_EXCEPT: RC loss failsafe also in offboard");
 	recommend(static_cast<int>(get("COM_LOW_BAT_ACT")) != 3, "COM_LOW_BAT_ACT != 3 (no return)");

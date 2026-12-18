@@ -86,7 +86,8 @@ enum class Phase : uint8_t {
 /** Abort reasons (FaultInjectionState::ABORT_*). */
 enum class Abort : uint8_t {
 	None           = 0,
-	Tilt           = 1,  ///< tilt above the kill limit
+	// 1 was the tilt kill (FI_ABT_TILT), removed after supervisor feedback: sensor values
+	// must not switch the motors off on their own.
 	EmergencyStop  = 2,  ///< placeholder, not implemented yet
 	Geofence       = 3,  ///< placeholder, not implemented yet
 };
@@ -116,8 +117,6 @@ struct Limits {
 
 	bool lock_until_disarm{true};   ///< FI_SAF_LOCK
 
-	float abort_tilt{0.f};          ///< FI_ABT_TILT, 0 = off
-	float abort_tilt_time{0.f};     ///< FI_ABT_TILT_T
 	bool abort_estop{false};        ///< FI_ABT_ESTOP (placeholder)
 	bool abort_geofence{false};     ///< FI_ABT_GF (placeholder)
 };
@@ -205,7 +204,7 @@ public:
 
 private:
 	uint16_t evaluateTriggers(const Inputs &in, const Limits &lim, float dt);
-	Abort evaluateAbort(const Inputs &in, const Limits &lim, float dt);
+	Abort evaluateAbort(const Inputs &in, const Limits &lim);
 
 	Phase _phase{Phase::Idle};
 	bool _locked{false};
@@ -223,7 +222,6 @@ private:
 	HoldTimer _sink_rate_timer;
 	HoldTimer _ref_tilt_timer;
 	HoldTimer _calm_timer;
-	HoldTimer _abort_tilt_timer;
 };
 
 } // namespace safety

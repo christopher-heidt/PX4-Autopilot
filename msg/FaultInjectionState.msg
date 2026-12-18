@@ -58,7 +58,7 @@ bool safety_locked                       # new faults rejected until disarm
 uint16 safety_triggers                   # trigger bits of the last reaction (SafetyMonitor.hpp, TRIGGER_*)
 
 uint8 ABORT_NONE = 0
-uint8 ABORT_TILT = 1                     # tilt above FI_ABT_TILT
+                                         # 1 = former tilt kill (FI_ABT_TILT), removed
 uint8 ABORT_EMERGENCY_STOP = 2           # placeholder
 uint8 ABORT_GEOFENCE = 3                 # placeholder
 uint8 safety_abort                       # last abort since arming

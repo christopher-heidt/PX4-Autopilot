@@ -22,12 +22,12 @@ führt dessen Ausgabe aus.
 
 | Block | Umsetzung |
 |---|---|
-| 1 Vorbereiten | `params/sicherheitskonzept.params` in QGC laden, dann in der MAVLink-Konsole `fault_injection check` (prüft Regeln wie „Wächter-Winkel < Kill-Winkel“, RC-Override in Offboard, keine Rückkehr bei RC-Verlust) |
+| 1 Vorbereiten | `params/sicherheitskonzept.params` in QGC laden, dann in der MAVLink-Konsole `fault_injection check` (prüft Regeln wie Sicherheitskonzept an, Wächter eingeschaltet, RC-Override in Offboard, keine Rückkehr bei RC-Verlust) |
 | 2 Fehler starten | Wertgrenzen und `FI_DUR_MAX`. Motor: zusätzlich Stabilitätsgrenzen `FI_MST_*` aus der Gazebo-Reihe (14./15.12.), getrennt für einen Motor und alle Motoren; jenseits der Grenze nur Warnung (`FI_MST_EN = 0`, Ausprobieren) oder Ablehnung (`FI_MST_EN = 1`). Nach einem Auslöser werden neue Fehler abgelehnt (`RESULT_REJECTED_LOCKED`) |
 | 3 Überwachen | **Reset-Knopf** (`FI_RST_AUX`, steigende Flanke). **Lage-Wächter**: Neigung `FI_SAF_TILT`, Lagefehler Soll/Ist (nur Roll/Nick) `FI_SAF_ATT_ERR`, Ratenfehler `FI_SAF_RATE_ERR`, Geschwindigkeit aus rohem GPS `FI_SAF_VEL_MAX`, Sinkrate aus rohem GPS `FI_SAF_VZ_MAX` (Schubverlust aller Motoren), Neigung aus dem Referenz-EKF (zweite IMU) `FI_SAF_REF_TILT`, jeweils länger als `FI_SAF_TRIG_T`. **PX4**: Failsafe oder Failure Detector, RC-Verlust (`FI_SAF_FS`), Batteriewarnung (`FI_SAF_BAT`), Sticks in Offboard/Auto (`FI_SAF_STICK`) |
 | 4 Reagieren | Jeder Auslöser, während ein Fehler aktiv ist, löscht alle Fehler. Grund steht in der QGC-Meldung und in `fault_injection_state.safety_triggers` |
 | 5 Stabilisieren | Moduswechsel nach `FI_SAF_MODE` (Stabilized, ohne RC automatisch Hold). Warten bis ruhig: Lagefehler < `FI_SAF_CALM_ATT` und Drehrate < `FI_SAF_CALM_RATE` für `FI_SAF_CALM_T`, dann Meldung „pilot has control“. Sperre bis Disarm (`FI_SAF_LOCK`) |
-| Abbrechen | **Lage zu schräg**: Force-Disarm bei geschätzter Neigung > `FI_ABT_TILT` für `FI_ABT_TILT_T`, im Flug, unabhängig von `FI_SAF_EN`. **RC-Verlust**: PX4 landet (`NAV_RCL_ACT = 3`), das Modul löscht dabei die Fehler. **Notaus** (`FI_ABT_ESTOP`) und **Geofence-Kill** (`FI_ABT_GF`): nur Platzhalter, Teamentscheidung offen. Eingänge `readEmergencyStop()` und `readGeofenceBreach()` liefern immer `false` |
+| Abbrechen | **Kein Kill wegen Sensorwerten**: Der frühere Kill bei zu schräger Lage (`FI_ABT_TILT`) ist entfernt (Feedback der Betreuer, 18.12.2026): Sensorwerte dürfen die Motoren nicht selbst abschalten. **RC-Verlust**: PX4 landet (`NAV_RCL_ACT = 3`), das Modul löscht dabei die Fehler. **Notaus** (`FI_ABT_ESTOP`) und **Geofence-Kill** (`FI_ABT_GF`): nur Platzhalter, Teamentscheidung offen. Eingänge `readEmergencyStop()` und `readGeofenceBreach()` liefern immer `false` |
 
 PX4-Bedingungen (Failsafe, RC-Verlust, Batterie) lösen nur bei der steigenden Flanke
 aus. Ein Zustand, der schon vor dem Fehler bestand (z. B. kein RC in SITL), löscht also
@@ -35,10 +35,9 @@ nicht jeden neuen Fehler sofort.
 
 ## Wichtige Hinweise
 
-- **Simulationsreihen bis zum Absturz** (z. B. v3/v4 Gyro-Grenze): `FI_SAF_EN = 0` und
-  `FI_ABT_TILT = 0` setzen, sonst werden die Fehler vorher gelöscht bzw. die Motoren
-  abgeschaltet.
-- **Geschätzte Lage**: Alle Lage-Prüfungen und der Kill nutzen die geschätzte Lage. Ein
+- **Simulationsreihen bis zum Absturz** (z. B. v3/v4 Gyro-Grenze): `FI_SAF_EN = 0` setzen,
+  sonst werden die Fehler vorher gelöscht.
+- **Geschätzte Lage**: Alle Lage-Prüfungen nutzen die geschätzte Lage. Ein
   IMU-Fehler verfälscht sie (Simulation: bis 16° zu wenig). Beim IMU-Fehler bleibt die
   Wertgrenze `FI_GYR_BIAS_MAX` die wichtigste Sicherung.
 - **Löschen eines Gyro-Bias heilt die Lageschätzung nicht sofort**: Der bis dahin
@@ -51,8 +50,7 @@ nicht jeden neuen Fehler sofort.
   1. Wertgrenze `FI_GYR_BIAS_MAX` klein halten (wichtigste Sicherung).
   2. **Referenz-EKF (zweite IMU)**: Mit `EKF2_MULTI_IMU = 2` und `SENS_IMU_MODE = 0` läuft
      ein EKF2 pro IMU. Der Fehler wirkt nur auf eine IMU, der EKF auf der anderen zeigt die
-     echte Lage (SIH: ±2° zur wahren Lage). `FI_SAF_REF_TILT` löst darauf aus, der Kill
-     `FI_ABT_TILT` nutzt diese Neigung ebenfalls. Die Selector-Parameter `EKF2_SEL_*` werden
+     echte Lage (SIH: ±2° zur wahren Lage). `FI_SAF_REF_TILT` löst darauf aus. Die Selector-Parameter `EKF2_SEL_*` werden
      hochgesetzt, damit PX4 nicht selbst auf den sauberen EKF umschaltet (sonst wirkt der
      Fehler anders als in Gazebo).
   3. **EKF2-Reparatur beim Löschen** (`FI_SAF_EKF_TILT`, nur der EKF auf der fehlerhaften
@@ -104,6 +102,6 @@ fault_injection status
 ```
 
 Geprüft am 14.12.2026 in SIH: Auslöser Neigung und Geschwindigkeit, Löschen, Moduswechsel
-(ohne RC Hold), Ruhe-Erkennung, Sperre bis Disarm, Kill bei Neigung. Mit einer IMU kein
+(ohne RC Hold), Ruhe-Erkennung, Sperre bis Disarm. Mit einer IMU kein
 Fehlalarm bei 0,025 rad/s für 10 s. Referenz-EKF mit zweiter SIH-IMU, EKF2-Reparatur und
 Fehler auf allen IMUs: siehe Tabelle oben.
