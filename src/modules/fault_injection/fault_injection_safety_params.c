@@ -46,8 +46,9 @@
  *
  * Monitors the vehicle while a fault is injected (reset switch, attitude watchdog,
  * PX4 failsafes), clears all faults on any trigger, switches to a stabilizing mode
- * and locks new faults until disarm. The abort layer (FI_ABT_*) is independent of
- * this switch.
+ * and locks new faults until disarm. The module never switches the motors off
+ * because of sensor values (no tilt kill); the abort placeholders FI_ABT_ESTOP and
+ * FI_ABT_GF are independent of this switch.
  *
  * Disable only for simulation series that must run into the crash.
  *
@@ -160,7 +161,6 @@ PARAM_DEFINE_FLOAT(FI_SAF_VZ_MAX, 2.f);
  * Needs multi-EKF (EKF2_MULTI_IMU >= 2, SENS_IMU_MODE = 0) and a gyro fault on a single
  * IMU. The tilt is taken from an EKF2 instance running on another IMU, so it is not
  * falsified by the injected gyro bias. Without such an instance the check is skipped.
- * The tilt kill (FI_ABT_TILT) also uses this tilt when available.
  * 0 disables the check.
  *
  * @unit deg
@@ -301,33 +301,6 @@ PARAM_DEFINE_FLOAT(FI_SAF_EKF_TILT, 20.f);
  * @group Fault Injection Safety
  */
 PARAM_DEFINE_INT32(FI_SAF_LOCK, 1);
-
-/**
- * Abort: kill tilt.
- *
- * Force disarm (motors off) when the estimated tilt exceeds this angle in flight,
- * independent of injected faults and of FI_SAF_EN. 0 disables the abort.
- *
- * @unit deg
- * @min 0
- * @max 180
- * @decimal 1
- * @increment 5
- * @group Fault Injection Safety
- */
-PARAM_DEFINE_FLOAT(FI_ABT_TILT, 60.f);
-
-/**
- * Abort: kill tilt time.
- *
- * @unit s
- * @min 0
- * @max 5
- * @decimal 2
- * @increment 0.05
- * @group Fault Injection Safety
- */
-PARAM_DEFINE_FLOAT(FI_ABT_TILT_T, 0.3f);
 
 /**
  * Abort: emergency stop (placeholder).

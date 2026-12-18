@@ -61,8 +61,6 @@ Limits defaultLimits()
 	lim.calm_rate = 0.349f;      // 20 deg/s
 	lim.calm_time = 2.f;
 	lim.lock_until_disarm = true;
-	lim.abort_tilt = 1.0472f;    // 60 deg
-	lim.abort_tilt_time = 0.3f;
 	return lim;
 }
 
@@ -333,38 +331,24 @@ TEST(SafetyMonitor, DisabledMonitorDoesNothing)
 	EXPECT_FALSE(run(m, in, lim, 50).clear_faults);
 }
 
-TEST(SafetyMonitor, AbortTiltIndependentOfFaultsAndEnable)
+TEST(SafetyMonitor, LargeTiltNeverKills)
 {
+	// No kill on sensor values: even far beyond any tilt limit the monitor only clears
+	// faults and stabilizes, it never switches the motors off by itself.
 	SafetyMonitor m;
 	Limits lim = defaultLimits();
-	lim.enabled = false;
 	Inputs in = flyingWithFault();
-	in.faults_active = false;
-	in.tilt = 1.2f;  // ~69 deg
+	in.tilt = 2.5f;              // ~143 deg
+	in.ref_tilt_valid = true;
+	in.ref_tilt = 2.5f;
+	Output acc = run(m, in, lim, 100);
+	EXPECT_EQ(acc.abort, Abort::None);
+	EXPECT_TRUE(acc.clear_faults);
 
-	EXPECT_EQ(run(m, in, lim, 10).abort, Abort::None);   // 0.2 s
-	EXPECT_EQ(run(m, in, lim, 10).abort, Abort::Tilt);   // > 0.3 s
-	EXPECT_EQ(run(m, in, lim, 50).abort, Abort::None);   // sent only once
-	EXPECT_EQ(m.lastAbort(), Abort::Tilt);
-}
-
-TEST(SafetyMonitor, AbortTiltNotOnGround)
-{
-	SafetyMonitor m;
-	Inputs in = flyingWithFault();
-	in.landed = true;
-	in.tilt = 1.2f;
-	EXPECT_EQ(run(m, in, defaultLimits(), 50).abort, Abort::None);
-}
-
-TEST(SafetyMonitor, AbortTiltDisabledWithZero)
-{
-	SafetyMonitor m;
-	Limits lim = defaultLimits();
-	lim.abort_tilt = 0.f;
-	Inputs in = flyingWithFault();
-	in.tilt = 1.5f;
-	EXPECT_EQ(run(m, in, lim, 50).abort, Abort::None);
+	lim.enabled = false;         // also with the safety concept off
+	SafetyMonitor m2;
+	EXPECT_EQ(run(m2, in, lim, 100).abort, Abort::None);
+	EXPECT_EQ(m2.lastAbort(), Abort::None);
 }
 
 TEST(SafetyMonitor, AbortPlaceholdersOffByDefault)
@@ -387,23 +371,6 @@ TEST(SafetyMonitor, RefTiltIgnoredWhenInvalid)
 	in.ref_tilt_valid = false;   // single IMU or fault on all IMUs
 	in.ref_tilt = 1.f;
 	EXPECT_FALSE(run(m, in, defaultLimits(), 50).clear_faults);
-}
-
-TEST(SafetyMonitor, AbortTiltPrefersReferenceTilt)
-{
-	// Estimate falsified (small), reference shows the real tilt: kill must use the reference.
-	SafetyMonitor m;
-	Inputs in = flyingWithFault();
-	in.tilt = 0.2f;
-	in.ref_tilt_valid = true;
-	in.ref_tilt = 1.2f;
-	EXPECT_EQ(run(m, in, defaultLimits(), 20).abort, Abort::Tilt);
-
-	// and the other way round: estimate large, reference small -> no kill
-	SafetyMonitor m2;
-	in.tilt = 1.2f;
-	in.ref_tilt = 0.2f;
-	EXPECT_EQ(run(m2, in, defaultLimits(), 50).abort, Abort::None);
 }
 
 TEST(SafetyMonitor, ClimbingAndNormalDescentDoNotTrigger)

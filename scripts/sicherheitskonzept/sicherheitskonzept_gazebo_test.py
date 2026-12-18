@@ -343,7 +343,7 @@ def main() -> int:
     p.add_argument("--faelle", nargs="+", default=[], metavar="TEXT",
                    help="only cases whose name contains one of these texts")
     p.add_argument("--param", action="append", default=[], metavar="NAME=WERT",
-                   help="extra parameter for every run (last wins), e.g. FI_ABT_TILT=0")
+                   help="extra parameter for every run (last wins), e.g. FI_SAF_EN=0")
     p.add_argument("--typen", nargs="+", choices=list(LIMITS), default=list(LIMITS))
     p.add_argument("--sim-config", default="adp_anomaly_integration::scidom")
     p.add_argument("--gui", action="store_true", help="Gazebo with GUI (default headless)")

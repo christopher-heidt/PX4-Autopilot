@@ -144,11 +144,8 @@
 # --------------------------------------------------------------------------
 # Abbrechen
 # --------------------------------------------------------------------------
-# Lage zu schraeg: Kill (Force-Disarm durch das Modul, unabhaengig von FI_SAF_EN)
-# [deg], 0 = aus
-1	1	FI_ABT_TILT	60.0	9
-# [s]
-1	1	FI_ABT_TILT_T	0.3	9
+# Kein Kill wegen zu schraeger Lage: Sensorwerte duerfen die Motoren nicht
+# selbst abschalten (Feedback Betreuer, 18.12.2026). FI_ABT_TILT entfernt.
 #
 # RC-Verlust: Abbruch durch PX4 (Landen), das Modul loescht dabei die Fehler
 # 3 = Land

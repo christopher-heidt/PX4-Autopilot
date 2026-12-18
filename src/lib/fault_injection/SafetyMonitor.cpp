@@ -52,7 +52,6 @@ void SafetyMonitor::reset()
 	_sink_rate_timer.reset();
 	_ref_tilt_timer.reset();
 	_calm_timer.reset();
-	_abort_tilt_timer.reset();
 }
 
 uint16_t SafetyMonitor::evaluateTriggers(const Inputs &in, const Limits &lim, float dt)
@@ -110,7 +109,7 @@ uint16_t SafetyMonitor::evaluateTriggers(const Inputs &in, const Limits &lim, fl
 	return triggers;
 }
 
-Abort SafetyMonitor::evaluateAbort(const Inputs &in, const Limits &lim, float dt)
+Abort SafetyMonitor::evaluateAbort(const Inputs &in, const Limits &lim)
 {
 	const bool flying = in.armed && !in.landed;
 
@@ -122,15 +121,6 @@ Abort SafetyMonitor::evaluateAbort(const Inputs &in, const Limits &lim, float dt
 
 	if (flying && lim.abort_geofence && in.geofence_breach) {
 		return Abort::Geofence;
-	}
-
-	// Prefer the reference tilt (unfaulted IMU) when available, else the estimated tilt.
-	const bool tilt_valid = in.ref_tilt_valid || in.attitude_valid;
-	const float tilt = in.ref_tilt_valid ? in.ref_tilt : in.tilt;
-
-	if (_abort_tilt_timer.update(flying && tilt_valid && lim.abort_tilt > 0.f && tilt > lim.abort_tilt,
-				     dt, lim.abort_tilt_time)) {
-		return Abort::Tilt;
 	}
 
 	return Abort::None;
@@ -146,7 +136,7 @@ Output SafetyMonitor::update(const Inputs &in, const Limits &lim, float dt)
 
 	// Abort layer: always evaluated, independent of FI_SAF_EN and of the phases.
 	// Sent once per arming cycle; the caller keeps the vehicle disarmed afterwards.
-	const Abort abort = evaluateAbort(in, lim, dt);
+	const Abort abort = evaluateAbort(in, lim);
 
 	if (abort != Abort::None && !_abort_sent) {
 		out.abort = abort;

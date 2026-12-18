@@ -277,8 +277,6 @@ private:
 		(ParamFloat<px4::params::FI_SAF_CALM_RATE>) _param_fi_saf_calm_rate,
 		(ParamFloat<px4::params::FI_SAF_CALM_T>) _param_fi_saf_calm_t,
 		(ParamBool<px4::params::FI_SAF_LOCK>) _param_fi_saf_lock,
-		(ParamFloat<px4::params::FI_ABT_TILT>) _param_fi_abt_tilt,
-		(ParamFloat<px4::params::FI_ABT_TILT_T>) _param_fi_abt_tilt_t,
 		(ParamBool<px4::params::FI_ABT_ESTOP>) _param_fi_abt_estop,
 		(ParamBool<px4::params::FI_ABT_GF>) _param_fi_abt_gf
 	)
